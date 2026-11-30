@@ -1,34 +1,20 @@
-using System.Drawing.Drawing2D;
-using System.Drawing.Text;
-using System.Runtime.InteropServices;
-
 namespace RigHelper;
 
-/// <summary>Draws the app icon in code, so the repo needs no binary image files.</summary>
+/// <summary>The app icon (Assets\RigHelper.ico, rendered by RigHelper.Probe make-icon), at the right size for each use.</summary>
 internal static class IconFactory
 {
-    private static Icon? _appIcon;
-    public static Icon AppIcon => _appIcon ??= Create(64);
+    private static Icon? _appIcon, _trayIcon;
 
-    private static Icon Create(int size)
+    /// <summary>Window title bar / taskbar (Windows picks the best size from the multi-size icon).</summary>
+    public static Icon AppIcon => _appIcon ??= Load(new Size(32, 32));
+
+    /// <summary>Notification area: the small icon size for this screen's DPI.</summary>
+    public static Icon TrayIcon => _trayIcon ??= Load(SystemInformation.SmallIconSize);
+
+    private static Icon Load(Size size)
     {
-        using var bmp = new Bitmap(size, size);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            g.Clear(Color.Transparent);
-            using var bg = new SolidBrush(Theme.Accent);
-            g.FillEllipse(bg, 2, 2, size - 4, size - 4);
-            using var font = new Font("Segoe UI", size * 0.5f, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString("R", font, Brushes.White, new RectangleF(0, 0, size, size + size * 0.04f), fmt);
-        }
-        var handle = bmp.GetHicon();
-        try { return (Icon)Icon.FromHandle(handle).Clone(); }
-        finally { DestroyIcon(handle); }
+        using var stream = typeof(IconFactory).Assembly.GetManifestResourceStream("RigHelper.ico")
+                           ?? throw new InvalidOperationException("Embedded icon missing");
+        return new Icon(stream, size);
     }
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr handle);
 }

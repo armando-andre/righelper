@@ -71,7 +71,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Items.Add("Quit", null, (_, _) => Exit());
         Theme.Apply(menu);
 
-        _tray = new NotifyIcon { Icon = IconFactory.AppIcon, Text = "RigHelper", ContextMenuStrip = menu, Visible = true };
+        _tray = new NotifyIcon { Icon = IconFactory.TrayIcon, Text = "RigHelper", ContextMenuStrip = menu, Visible = true };
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ToggleWindow(); };
         _tray.BalloonTipClicked += (_, _) => ShowUpdates();
         _updates.NewUpdatesFound += OnNewUpdates;

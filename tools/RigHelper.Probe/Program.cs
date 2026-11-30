@@ -188,6 +188,53 @@ switch (command)
         Console.WriteLine("done");
         break;
     }
+    case "make-icon":
+    {
+        // make-icon <out.ico> <preview.png>: renders the app icon at all Windows sizes (PNG-compressed ICO).
+        int[] sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
+        var pngs = sizes.Select(sz =>
+        {
+            using var bmp = new System.Drawing.Bitmap(sz, sz);
+            using (var g = System.Drawing.Graphics.FromImage(bmp)) AppIcon.Draw(g, sz);
+            using var ms = new MemoryStream();
+            bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+            return ms.ToArray();
+        }).ToArray();
+        using (var ico = new BinaryWriter(File.Create(args[1])))
+        {
+            ico.Write((short)0); ico.Write((short)1); ico.Write((short)sizes.Length);
+            var offset = 6 + 16 * sizes.Length;
+            for (var i = 0; i < sizes.Length; i++)
+            {
+                ico.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i])); ico.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                ico.Write((byte)0); ico.Write((byte)0); ico.Write((short)1); ico.Write((short)32);
+                ico.Write(pngs[i].Length); ico.Write(offset);
+                offset += pngs[i].Length;
+            }
+            foreach (var png in pngs) ico.Write(png);
+        }
+        // Preview: every size on dark and light backgrounds.
+        using (var sheet = new System.Drawing.Bitmap(720, 300))
+        using (var g = System.Drawing.Graphics.FromImage(sheet))
+        {
+            g.Clear(System.Drawing.Color.FromArgb(24, 24, 27));
+            using (var light = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(243, 243, 243))) g.FillRectangle(light, 0, 150, 720, 150);
+            for (var row = 0; row < 2; row++)
+            {
+                var x = 10;
+                foreach (var sz in new[] { 16, 24, 32, 48, 64, 128 })
+                {
+                    using var bmp = new System.Drawing.Bitmap(sz, sz);
+                    using (var gg = System.Drawing.Graphics.FromImage(bmp)) AppIcon.Draw(gg, sz);
+                    g.DrawImage(bmp, x, row * 150 + (150 - sz) / 2, sz, sz);
+                    x += sz + 24;
+                }
+            }
+            sheet.Save(args[2], System.Drawing.Imaging.ImageFormat.Png);
+        }
+        Console.WriteLine($"wrote {args[1]} ({new FileInfo(args[1]).Length:N0} bytes)");
+        break;
+    }
     default:
         Console.WriteLine("RigHelper.Probe commands: updates | sensors | glyphs | hid | fusion-info | screen-test | kb-test | fan-identify | hid-listen");
         break;

@@ -6,10 +6,14 @@
     <ApplicationVisualStyles>true</ApplicationVisualStyles>
     <ApplicationDefaultFont>Segoe UI, 9pt</ApplicationDefaultFont>
     <AssemblyName>RigHelper</AssemblyName>
+    <ApplicationIcon>Assets\RigHelper.ico</ApplicationIcon>
     <RootNamespace>RigHelper</RootNamespace>
     <!-- Controls are built in code, not in the visual designer. -->
     <NoWarn>$(NoWarn);WFO1000</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\RigHelper.ico" LogicalName="RigHelper.ico" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\RigHelper.Core\RigHelper.Core.csproj" />
     <ProjectReference Include="..\RigHelper.Devices\RigHelper.Devices.csproj" />
