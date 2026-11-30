@@ -30,6 +30,8 @@ public enum UpdateState
     CheckManually,
     /// <summary>The user checked the official page and marked the installed version as the latest.</summary>
     Confirmed,
+    /// <summary>The user chose not to track this item.</summary>
+    Ignored,
     Error,
 }
 

@@ -67,6 +67,9 @@ public sealed class UpdateSettings
 
     /// <summary>Items the user checked on the vendor's site and marked as latest (key → version + date).</summary>
     public Dictionary<string, ConfirmedVersion> Confirmed { get; set; } = [];
+
+    /// <summary>Items the user doesn't want tracked (shown dimmed as "Ignored", never notified).</summary>
+    public List<string> Ignored { get; set; } = [];
 }
 
 public sealed class ConfirmedVersion

@@ -151,6 +151,7 @@ internal sealed class UpdateRow : UiControl
             UpdateState.UpToDate => $"Newest version, checked with {item.Source}.",
             UpdateState.NoneOffered => "Windows Update has nothing newer for this device.",
             UpdateState.CheckManually => "This maker has no automatic version feed. Click to open the official page, then mark the version as latest.",
+            UpdateState.Ignored => "Ignored.",
             UpdateState.UpdateAvailable => $"Newer version found by {item.Source}.",
             _ => $"Source: {item.Source}",
         } + (item.Note is null ? "" : $"\n{item.Note}");
@@ -189,6 +190,7 @@ internal sealed class UpdateRow : UiControl
             UpdateState.Confirmed => (Glyphs.Check, _item.Installed, Theme.Good, Theme.TextDim),
             UpdateState.NoneOffered => (Glyphs.Check, _item.Installed, Theme.Good, Theme.TextDim),
             UpdateState.CheckManually => (Glyphs.Open, "Check site", Theme.Accent, Theme.Accent),
+            UpdateState.Ignored => (Glyphs.Block, "Ignored", Theme.TextDisabled, Theme.TextDisabled),
             _ => (Glyphs.Warning, "Error", Theme.Bad, Theme.Bad),
         };
         var right = Width - pad;
@@ -214,6 +216,8 @@ internal sealed class UpdateRow : UiControl
         if (_item.Url is not null) menu.Items.Add("Open official page", null, (_, _) => OpenPage());
         if (_item.State == UpdateState.CheckManually) menu.Items.Add("Mark installed version as latest", null, (_, _) => _service.Confirm(_item));
         if (_item.State == UpdateState.Confirmed) menu.Items.Add("Forget my confirmation", null, (_, _) => _service.Forget(_item));
+        if (_item.State == UpdateState.Ignored) menu.Items.Add("Track this again", null, (_, _) => _service.SetIgnored(_item, false));
+        else menu.Items.Add("Ignore (don't track)", null, (_, _) => _service.SetIgnored(_item, true));
         if (menu.Items.Count == 0) { menu.Dispose(); return; }
         menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
         menu.Show(this, at);

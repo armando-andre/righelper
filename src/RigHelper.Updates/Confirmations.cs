@@ -11,8 +11,11 @@ public static class Confirmations
 {
     public static readonly TimeSpan ValidFor = TimeSpan.FromDays(60);
 
-    public static IReadOnlyList<UpdateStatus> Apply(IEnumerable<UpdateStatus> items, IReadOnlyDictionary<string, ConfirmedVersion> confirmed, DateTimeOffset now) =>
-        items.Select(item =>
+    public static IReadOnlyList<UpdateStatus> Apply(IEnumerable<UpdateStatus> items, IReadOnlyDictionary<string, ConfirmedVersion> confirmed, DateTimeOffset now,
+        IReadOnlyCollection<string>? ignored = null) =>
+        items.Select(item => ignored?.Contains(item.Key) == true
+                ? item with { State = UpdateState.Ignored, Note = "Not tracked (your choice). Right-click to track it again." }
+                :
                 item.State == UpdateState.CheckManually
                 && confirmed.TryGetValue(item.Key, out var c)
                 && c.Version == item.Installed

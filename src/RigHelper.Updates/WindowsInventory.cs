@@ -77,8 +77,10 @@ public static class WindowsInventory
         if (chipset.Count > 0)
         {
             var newest = chipset.Max(c => c.Date);
-            components.Add(new("chipset:amd", ComponentKind.Chipset, "AMD chipset drivers", "AMD",
-                $"{chipset.Count} drivers, newest {newest?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "?"}",
+            // The full "AMD Chipset Software" package registers a version; without it only loose drivers exist.
+            var package = UninstallVersion("AMD Chipset Software");
+            components.Add(new("chipset:amd", ComponentKind.Chipset, package is null ? "AMD chipset drivers" : "AMD Chipset Software", "AMD",
+                package ?? $"{chipset.Count} drivers, newest {newest?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "?"}",
                 newest, chipset.SelectMany(c => c.Ids).ToArray()));
         }
 
@@ -110,6 +112,23 @@ public static class WindowsInventory
         }
 
         return new SystemInventory(components, present, board);
+    }
+
+    /// <summary>DisplayVersion of an installed program (64- and 32-bit uninstall keys).</summary>
+    private static string? UninstallVersion(string displayName)
+    {
+        foreach (var root in new[] { @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall" })
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(root);
+            if (key is null) continue;
+            foreach (var name in key.GetSubKeyNames())
+            {
+                using var app = key.OpenSubKey(name);
+                if (app?.GetValue("DisplayName") is string dn && dn.StartsWith(displayName, StringComparison.OrdinalIgnoreCase))
+                    return app.GetValue("DisplayVersion") as string;
+            }
+        }
+        return null;
     }
 
     private static IEnumerable<ManagementBaseObject> Query(string wql, string scope = @"root\cimv2")

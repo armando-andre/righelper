@@ -35,3 +35,14 @@ public sealed class ConfirmationTests
         Assert.Equal(UpdateState.UpdateAvailable, Confirmations.Apply([update], Confirmed("FA8e", Now), Now)[0].State);
     }
 }
+
+public sealed class IgnoreTests
+{
+    [Fact]
+    public void Ignored_items_are_marked_and_never_available()
+    {
+        var item = new UpdateStatus("drv:igpu", ComponentKind.Graphics, "AMD Radeon", "1", "2", UpdateState.UpdateAvailable, "x");
+        var result = Assert.Single(Confirmations.Apply([item], new Dictionary<string, ConfirmedVersion>(), DateTimeOffset.Now, ["drv:igpu"]));
+        Assert.Equal(UpdateState.Ignored, result.State);
+    }
+}

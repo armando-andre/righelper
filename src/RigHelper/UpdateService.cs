@@ -83,6 +83,14 @@ internal sealed class UpdateService : IDisposable
         if (_settings.Updates.Confirmed.Remove(item.Key)) SaveAndRefresh();
     }
 
+    public void SetIgnored(UpdateStatus item, bool ignored)
+    {
+        _settings.Updates.Ignored.Remove(item.Key);
+        if (ignored) _settings.Updates.Ignored.Add(item.Key);
+        Log.Info($"{(ignored ? "Ignoring" : "Tracking again")}: {item.Key}");
+        SaveAndRefresh();
+    }
+
     private void SaveAndRefresh()
     {
         try { SettingsStore.Save(_settings); }
@@ -94,7 +102,7 @@ internal sealed class UpdateService : IDisposable
     private void ApplyConfirmations()
     {
         if (_raw is null) return;
-        Latest = _raw with { Items = Confirmations.Apply(_raw.Items, _settings.Updates.Confirmed, DateTimeOffset.Now) };
+        Latest = _raw with { Items = Confirmations.Apply(_raw.Items, _settings.Updates.Confirmed, DateTimeOffset.Now, _settings.Updates.Ignored) };
     }
 
     private void Announce(UpdateReport report)
