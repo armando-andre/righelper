@@ -31,6 +31,15 @@ internal sealed class MainForm : Form
     /// <summary>True if this window was in front until a moment ago (a tray click takes focus first).</summary>
     public bool WasActiveJustNow => ActiveForm == this || Environment.TickCount64 - _lastDeactivated < 500;
 
+    private volatile bool _onScreen;
+
+    /// <summary>Live readouts are only drawn while the window is open (the tray app re-sends them on show).</summary>
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        _onScreen = Visible;
+        base.OnVisibleChanged(e);
+    }
+
     protected override void OnDeactivate(EventArgs e)
     {
         _lastDeactivated = Environment.TickCount64;
@@ -294,8 +303,8 @@ internal sealed class MainForm : Form
 
     public void ShowSensors(SensorSnapshot s)
     {
-        if (IsDisposed || !IsHandleCreated) return;
-        BeginInvoke(() =>
+        if (!_onScreen || IsDisposed || !IsHandleCreated) return;
+        UiThread.Post(this, () =>
         {
             static string T(float? v) => v is null ? "–" : $"{v.Value.ToString("0", CultureInfo.InvariantCulture)}°C";
             if (s.Elevated)
@@ -303,14 +312,14 @@ internal sealed class MainForm : Form
                 var fan = s.Channels.FirstOrDefault(c => c.Index == 1);
                 _cooling.Detail = $"CPU {T(s.CpuTemp)}   GPU {T(s.GpuTemp)}" + (fan is null ? "" : $"   Fan {fan.Rpm:0} RPM");
                 _cooling.DetailColor = null;
-                var fans = string.Join("\n", s.Fans.Select(f => $"{f.Name}: {f.Rpm:0} RPM"));
-                _tips.SetToolTip(_cooling, $"SSD {T(s.SsdTemp)}\n{fans}");
+                _tips.SetToolTip(_cooling, string.Join("\n", s.Channels.Select(c =>
+                    $"{_settings.Fans.Channels.GetValueOrDefault(c.Index.ToString(CultureInfo.InvariantCulture))?.Name ?? $"Fan #{c.Index}"}: {c.Rpm:0} RPM")));
             }
             else
             {
                 _cooling.Detail = $"GPU {T(s.GpuTemp)}  ·  Enable all sensors";
                 _cooling.DetailColor = Theme.Accent;
-                _tips.SetToolTip(_cooling, "CPU, fan and SSD sensors need admin rights. Click to restart RigHelper as admin.");
+                _tips.SetToolTip(_cooling, "CPU and fan sensors need admin rights. Click to restart RigHelper as admin.");
             }
         });
     }
@@ -318,8 +327,8 @@ internal sealed class MainForm : Form
     /// <summary>Shows what the cooler screen is displaying right now.</summary>
     public void ShowScreen((int Temp, int Load, int Mhz)? showing, bool elevated, ScreenSource source)
     {
-        if (IsDisposed || !IsHandleCreated) return;
-        BeginInvoke(() =>
+        if (!_onScreen || IsDisposed || !IsHandleCreated) return;
+        UiThread.Post(this, () =>
         {
             if (showing is { } r) { _screen.Detail = $"{r.Temp}°C  ·  {r.Load}%  ·  {r.Mhz} MHz"; _screen.DetailColor = null; }
             else if (source == ScreenSource.Cpu && !elevated) { _screen.Detail = "Needs admin  ·  Enable"; _screen.DetailColor = Theme.Accent; }

@@ -70,13 +70,6 @@ internal sealed class UpdatesForm : Form
         if (_service.Latest is null && !_service.IsChecking) _ = _service.CheckNowAsync();
     }
 
-    protected override void OnFormClosing(FormClosingEventArgs e)
-    {
-        // Keep the window for next time; just hide it.
-        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
-        base.OnFormClosing(e);
-    }
-
     private void Render()
     {
         if (IsDisposed) return;

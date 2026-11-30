@@ -73,6 +73,8 @@ internal sealed class TrayApp : ApplicationContext
         _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ToggleWindow(); };
         _tray.BalloonTipClicked += (_, _) => ShowUpdates();
         _updates.NewUpdatesFound += OnNewUpdates;
+        // An update check (Windows Update, WMI, winget) leaves a lot of garbage behind.
+        _updates.Changed += () => { if (!_updates.IsChecking) Memory.TrimSoon(); };
 
         // A second launch signals this event instead of starting another copy.
         _showSignal = Signals.TryCreate(Signals.Show);
@@ -89,6 +91,7 @@ internal sealed class TrayApp : ApplicationContext
 
         if (screenshotDir is not null) _ = RunScreenshotsAsync(screenshotDir);
         else if (!settings.StartMinimized) ShowWindow();
+        else Memory.TrimSoon(); // started in the tray: let go of start-up memory
     }
 
     private void OnNewUpdates(IReadOnlyList<Updates.UpdateStatus> fresh)
@@ -159,6 +162,8 @@ internal sealed class TrayApp : ApplicationContext
             _fanForm = new FanForm(_settings);
             _fanForm.Applied += (_, _) => { _form.SelectFanMode(FanMode.Custom); ReconfigureFans(); SaveSettings(); };
             _fanForm.BiosRequested += (_, _) => _form.SelectFanMode(FanMode.Bios);
+            // Closed windows are released, not kept hidden: RigHelper mostly lives in the tray.
+            _fanForm.FormClosed += (_, _) => { _fanForm = null; Memory.TrimSoon(); }; // Close() disposes it
         }
         _fanForm.Show();
         _fanForm.Activate();
@@ -174,7 +179,7 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>Tray click: hide only if the window was in front; if it's open but behind other windows, bring it forward.</summary>
     private void ToggleWindow()
     {
-        if (_form.Visible && _form.WindowState != FormWindowState.Minimized && _form.WasActiveJustNow) _form.Hide();
+        if (_form.Visible && _form.WindowState != FormWindowState.Minimized && _form.WasActiveJustNow) { _form.Hide(); Memory.TrimSoon(); }
         else ShowWindow();
     }
 
@@ -184,11 +189,21 @@ internal sealed class TrayApp : ApplicationContext
         _form.Show();
         _form.WindowState = FormWindowState.Normal;
         _form.Activate();
+        // Readouts aren't drawn while hidden; show the latest straight away.
+        if (_sensors.Latest is { } latest)
+        {
+            _form.ShowSensors(latest);
+            _form.ShowScreen(_screen.Showing, latest.Elevated, _screen.Source);
+        }
     }
 
     private void ShowUpdates()
     {
-        _updatesForm ??= new UpdatesForm(_updates);
+        if (_updatesForm is null)
+        {
+            _updatesForm = new UpdatesForm(_updates);
+            _updatesForm.FormClosed += (_, _) => { _updatesForm = null; Memory.TrimSoon(); }; // Close() disposes it
+        }
         _updatesForm.Show();
         _updatesForm.WindowState = FormWindowState.Normal;
         _updatesForm.Activate();
@@ -196,7 +211,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void OnFormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; _form.Hide(); }
+        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; _form.Hide(); Memory.TrimSoon(); }
     }
 
     /// <summary>Starts an elevated copy (UAC prompt) and quits this one. Sensors for CPU/fans/SSD need admin.</summary>

@@ -10,6 +10,12 @@
     <RootNamespace>RigHelper</RootNamespace>
     <!-- Controls are built in code, not in the visual designer. -->
     <NoWarn>$(NoWarn);WFO1000</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Lean runtime for a tray app: no background GC thread, no ICU (text is English, numbers invariant),
+         and precompiled code so startup doesn't spend CPU and memory on the JIT. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets\RigHelper.ico" LogicalName="RigHelper.ico" />

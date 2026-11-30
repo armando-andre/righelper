@@ -53,7 +53,7 @@ internal sealed class FanForm : Form
         var bios = new PillButton(Glyphs.Board, "BIOS control");
         _tips.SetToolTip(bios, "Hand all fans back to the motherboard's own (BIOS) control");
         apply.Click += (_, _) => Apply();
-        bios.Click += (_, _) => { BiosRequested?.Invoke(this, EventArgs.Empty); Hide(); };
+        bios.Click += (_, _) => { BiosRequested?.Invoke(this, EventArgs.Empty); Close(); };
 
         var stack = new FlowLayoutPanel
         {
@@ -76,17 +76,11 @@ internal sealed class FanForm : Form
         Theme.StyleWindow(Handle);
     }
 
-    protected override void OnFormClosing(FormClosingEventArgs e)
-    {
-        if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
-        base.OnFormClosing(e);
-    }
-
     /// <summary>Live temperatures and fan speeds (called from the sensor thread).</summary>
     public void ShowSensors(SensorSnapshot s)
     {
         if (IsDisposed || !IsHandleCreated) return;
-        BeginInvoke(() =>
+        UiThread.Post(this, () =>
         {
             _editor.LiveTemp = s.CpuTemp;
             _header.Detail = s.CpuTemp is { } c ? $"CPU {c.ToString("0", CultureInfo.InvariantCulture)}°C   GPU {s.GpuTemp?.ToString("0", CultureInfo.InvariantCulture) ?? "–"}°C" : "Needs admin";

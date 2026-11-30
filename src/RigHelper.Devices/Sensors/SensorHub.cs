@@ -3,19 +3,10 @@ using RigHelper.Core;
 
 namespace RigHelper.Devices.Sensors;
 
-public sealed record FanReading(string Id, string Name, float Rpm);
-
 /// <summary>A motherboard fan header that has a fan on it: 1-based index, live RPM and current duty %.</summary>
 public sealed record FanChannelReading(int Index, float Rpm, float? Duty);
 
-public sealed record SensorSnapshot(
-    float? CpuTemp,
-    float? GpuTemp,
-    float? SsdTemp,
-    float? CpuPower,
-    float? GpuPower,
-    IReadOnlyList<FanReading> Fans,
-    bool Elevated)
+public sealed record SensorSnapshot(float? CpuTemp, float? GpuTemp, bool Elevated)
 {
     public float? CpuLoad { get; init; }
     public float? CpuClockMhz { get; init; }
@@ -25,12 +16,14 @@ public sealed record SensorSnapshot(
 }
 
 /// <summary>
-/// Polls LibreHardwareMonitor in the background. CPU, motherboard (fans) and SSD sensors need admin + PawnIO;
-/// without admin only the GPU is read.
+/// Polls the sensors in the background: the NVIDIA GPU through NVML (cheap, no admin), the CPU and the
+/// motherboard fan headers through LibreHardwareMonitor (admin + PawnIO). Only what RigHelper shows or
+/// acts on is read; the SSD and the CPU's integrated GPU are not polled.
 /// </summary>
 public sealed class SensorHub : IDisposable
 {
     private readonly Computer _computer;
+    private readonly NvidiaGpu? _nvidia;
     private readonly bool _elevated;
     private readonly Lock _gate = new();
     private readonly Dictionary<int, IControl> _controls = [];
@@ -46,12 +39,12 @@ public sealed class SensorHub : IDisposable
     public SensorHub(bool elevated)
     {
         _elevated = elevated;
+        _nvidia = NvidiaGpu.TryOpen();
         _computer = new Computer
         {
-            IsGpuEnabled = true,
+            IsGpuEnabled = _nvidia is null, // fallback only: LHM's GPU update is ~500x more expensive
             IsCpuEnabled = elevated,
             IsMotherboardEnabled = elevated,
-            IsStorageEnabled = elevated,
         };
     }
 
@@ -66,7 +59,7 @@ public sealed class SensorHub : IDisposable
             SensorSnapshot snapshot;
             lock (_gate)
             {
-                if (!_opened) { _computer.Open(); _opened = true; Log.Info($"Sensors opened (elevated: {_elevated})"); }
+                if (!_opened) { _computer.Open(); _opened = true; Log.Info($"Sensors opened (elevated: {_elevated}, NVML: {_nvidia is not null})"); }
                 snapshot = Read();
             }
             Latest = snapshot;
@@ -84,10 +77,9 @@ public sealed class SensorHub : IDisposable
 
     private SensorSnapshot Read()
     {
-        float? cpuTemp = null, gpuTemp = null, ssdTemp = null, cpuPower = null, gpuPower = null;
-        float? cpuLoad = null, cpuClock = null, gpuLoad = null, gpuClock = null;
-        var fans = new List<FanReading>();
-        var channels = new List<FanChannelReading>();
+        float? cpuTemp = null, cpuLoad = null, cpuClock = null;
+        var (gpuTemp, gpuLoad, gpuClock) = _nvidia?.Read() ?? default;
+        var channels = new List<FanChannelReading>(4);
 
         foreach (var hw in _computer.Hardware)
         {
@@ -98,44 +90,53 @@ public sealed class SensorHub : IDisposable
             {
                 case HardwareType.Cpu:
                     cpuTemp ??= Find(hw, SensorType.Temperature, "Core (Tctl/Tdie)") ?? First(hw, SensorType.Temperature);
-                    cpuPower ??= Find(hw, SensorType.Power, "Package");
                     cpuLoad ??= Find(hw, SensorType.Load, "CPU Total");
-                    // Fastest core right now (what a "CPU clock" readout usually means).
-                    cpuClock ??= hw.Sensors.Where(s => s.SensorType == SensorType.Clock && s.Name.StartsWith("Core #", StringComparison.Ordinal) && s.Value is not null)
-                        .Select(s => s.Value).DefaultIfEmpty(null).Max();
+                    cpuClock ??= FastestCore(hw);
                     break;
-                case HardwareType.GpuNvidia:
+                case HardwareType.GpuNvidia: // only when NVML is unavailable
                     gpuTemp ??= Find(hw, SensorType.Temperature, "GPU Core");
-                    gpuPower ??= Find(hw, SensorType.Power, "GPU Package");
                     gpuLoad ??= Find(hw, SensorType.Load, "GPU Core");
                     gpuClock ??= Find(hw, SensorType.Clock, "GPU Core");
                     break;
-                case HardwareType.Storage:
-                    ssdTemp ??= Find(hw, SensorType.Temperature, "Composite Temperature") ?? First(hw, SensorType.Temperature);
-                    break;
                 case HardwareType.Motherboard:
+                    // Pair "Fan #n" RPM with "Fan #n" control (verified 1:1 on this IT8689E, 2026-11-30).
+                    // A header seen spinning once stays listed at 0 RPM, so the stall watchdog can notice it.
                     foreach (var sub in hw.SubHardware)
                     {
-                        foreach (var s in sub.Sensors.Where(s => s.SensorType == SensorType.Fan && s.Value is > 0))
-                            fans.Add(new FanReading(s.Identifier.ToString(), s.Name, s.Value!.Value));
-                        // Pair "Fan #n" RPM with "Fan #n" control (verified 1:1 on this IT8689E, 2026-11-30).
-                        // A header seen spinning once stays listed at 0 RPM, so the stall watchdog can notice it.
-                        foreach (var fan in sub.Sensors.Where(s => s.SensorType == SensorType.Fan && s.Value is not null))
+                        foreach (var fan in sub.Sensors)
                         {
-                            var control = sub.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Control && s.Name == fan.Name);
-                            if (control?.Control is null || !TryIndex(fan.Name, out var index)) continue;
-                            if (fan.Value <= 0 && !_controls.ContainsKey(index)) continue;
+                            if (fan.SensorType != SensorType.Fan || fan.Value is not { } rpm || !TryIndex(fan.Name, out var index)) continue;
+                            if (rpm <= 0 && !_controls.ContainsKey(index)) continue;
+                            var control = Control(sub, fan.Name);
+                            if (control?.Control is null) continue;
                             _controls[index] = control.Control;
-                            channels.Add(new FanChannelReading(index, fan.Value!.Value, control.Value));
+                            channels.Add(new FanChannelReading(index, rpm, control.Value));
                         }
                     }
                     break;
             }
         }
-        return new SensorSnapshot(cpuTemp, gpuTemp, ssdTemp, cpuPower, gpuPower, fans, _elevated)
+        return new SensorSnapshot(cpuTemp, gpuTemp, _elevated)
         {
             CpuLoad = cpuLoad, CpuClockMhz = cpuClock, GpuLoad = gpuLoad, GpuClockMhz = gpuClock, Channels = channels,
         };
+    }
+
+    /// <summary>Fastest core right now (what a "CPU clock" readout usually means).</summary>
+    private static float? FastestCore(IHardware hw)
+    {
+        float? max = null;
+        foreach (var s in hw.Sensors)
+            if (s.SensorType == SensorType.Clock && s.Value is { } v && s.Name.StartsWith("Core #", StringComparison.Ordinal) && (max is null || v > max))
+                max = v;
+        return max;
+    }
+
+    private static ISensor? Control(IHardware hw, string name)
+    {
+        foreach (var s in hw.Sensors)
+            if (s.SensorType == SensorType.Control && s.Name == name) return s;
+        return null;
     }
 
     private static bool TryIndex(string name, out int index) =>
@@ -174,11 +175,19 @@ public sealed class SensorHub : IDisposable
         }
     }
 
-    private static float? Find(IHardware hw, SensorType type, string name) =>
-        hw.Sensors.FirstOrDefault(s => s.SensorType == type && s.Name == name)?.Value;
+    private static float? Find(IHardware hw, SensorType type, string name)
+    {
+        foreach (var s in hw.Sensors)
+            if (s.SensorType == type && s.Name == name) return s.Value;
+        return null;
+    }
 
-    private static float? First(IHardware hw, SensorType type) =>
-        hw.Sensors.FirstOrDefault(s => s.SensorType == type && s.Value is not null)?.Value;
+    private static float? First(IHardware hw, SensorType type)
+    {
+        foreach (var s in hw.Sensors)
+            if (s.SensorType == type && s.Value is not null) return s.Value;
+        return null;
+    }
 
     public void Dispose()
     {
@@ -188,6 +197,7 @@ public sealed class SensorHub : IDisposable
         {
             if (_opened) _computer.Close();
             _opened = false;
+            _nvidia?.Dispose();
         }
     }
 }
