@@ -30,6 +30,8 @@ internal sealed class TrayApp : ApplicationContext
         _updates = new UpdateService(settings);
         _sensors = new SensorHub(Environment.IsPrivilegedProcess);
         _form = new MainForm(_updates, settings);
+        // Create the (hidden) window now: background threads post to it even when RigHelper starts in the tray.
+        _ = _form.Handle;
         _lighting = new LightingEngine(_form.CurrentLighting());
         _screen = new CoolerScreenService(
             Enum.TryParse<ScreenSource>(settings.CoolerScreen, out var source) ? source : ScreenSource.Cpu,
