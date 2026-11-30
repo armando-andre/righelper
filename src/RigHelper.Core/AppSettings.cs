@@ -16,8 +16,31 @@ public sealed class AppSettings
 
     public LightingSettings Lighting { get; set; } = new();
 
+    public FanSettings Fans { get; set; } = new();
+
     /// <summary>What the AW5D cooler screen shows: "Cpu", "Gpu" or "Default" (the cooler's own reading).</summary>
     public string CoolerScreen { get; set; } = "Cpu";
+}
+
+public sealed class FanSettings
+{
+    /// <summary>"Auto" (BIOS controls the fans), "Silent", "Balanced", "Turbo" or "Custom".</summary>
+    public string Mode { get; set; } = "Auto";
+
+    /// <summary>Custom curve: duty % at 30, 40 … 100 °C (8 points).</summary>
+    public int[] CustomCurve { get; set; } = [35, 35, 40, 50, 65, 80, 100, 100];
+
+    /// <summary>Per header ("1", "2", …): name, role and temperature source.</summary>
+    public Dictionary<string, FanChannelSetting> Channels { get; set; } = [];
+}
+
+public sealed class FanChannelSetting
+{
+    public string Name { get; set; } = "";
+    /// <summary>"Fan" follows the curve; "Pump" is never slowed (stays on BIOS control).</summary>
+    public string Role { get; set; } = "Fan";
+    /// <summary>"Cpu" or "CpuGpu" (the hotter of the two).</summary>
+    public string Source { get; set; } = "Cpu";
 }
 
 public sealed class LightingSettings

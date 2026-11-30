@@ -118,7 +118,43 @@ switch (command)
         Console.WriteLine("released to firmware");
         break;
     }
+    case "fan-identify":
+    {
+        // Admin. For each fan control channel: raise to 100% for 6 s (never lower), see which RPM moves, restore BIOS control.
+        var computer = new LibreHardwareMonitor.Hardware.Computer { IsMotherboardEnabled = true };
+        computer.Open();
+        var sio = computer.Hardware.SelectMany(h => h.SubHardware).First(h => h.HardwareType == LibreHardwareMonitor.Hardware.HardwareType.SuperIO);
+        sio.Update(); Thread.Sleep(1000); sio.Update(); // fan sensors appear after the first readings
+        var fans = sio.Sensors.Where(x => x.SensorType == LibreHardwareMonitor.Hardware.SensorType.Fan).ToList();
+        var controls = sio.Sensors.Where(x => x.SensorType == LibreHardwareMonitor.Hardware.SensorType.Control && x.Control is not null).ToList();
+        float[] Rpm() { sio.Update(); return fans.Select(f => f.Value ?? 0).ToArray(); }
+        float[] Avg(int seconds) { var acc = new float[fans.Count]; for (var i = 0; i < seconds * 2; i++) { var r = Rpm(); for (var j = 0; j < acc.Length; j++) acc[j] += r[j]; Thread.Sleep(500); } return acc.Select(a => a / (seconds * 2)).ToArray(); }
+        Console.WriteLine($"{sio.Name}: fans {string.Join(", ", fans.Select(f => f.Name))}; controls {string.Join(", ", controls.Select(c => c.Name))}");
+        try
+        {
+            foreach (var c in controls)
+            {
+                sio.Update();
+                var mode = c.Control!.ControlMode;
+                var before = Avg(2);
+                c.Control.SetSoftware(100);
+                Thread.Sleep(4000);
+                var after = Avg(2);
+                c.Control.SetDefault();
+                Console.WriteLine($"{c.Name} (mode was {mode}, duty read {c.Value?.ToString("0") ?? "-"}%): " +
+                    string.Join("  ", fans.Select((f, j) => $"{f.Name} {before[j]:0}->{after[j]:0}")));
+                Thread.Sleep(4000);
+            }
+        }
+        finally
+        {
+            foreach (var c in controls) c.Control!.SetDefault();
+            computer.Close();
+            Console.WriteLine("All channels back on BIOS control.");
+        }
+        break;
+    }
     default:
-        Console.WriteLine("RigHelper.Probe commands: updates | sensors | glyphs | hid | fusion-info | screen-test | kb-test");
+        Console.WriteLine("RigHelper.Probe commands: updates | sensors | glyphs | hid | fusion-info | screen-test | kb-test | fan-identify");
         break;
 }

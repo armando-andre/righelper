@@ -119,8 +119,11 @@ public sealed class LightingEngine : IDisposable
         device.Write(EffectMath.Frame(s, t, positions));
     }
 
+    private int _disposed;
+
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
         _stopping = true;
         _wake.Set();
         _thread.Join(2000);

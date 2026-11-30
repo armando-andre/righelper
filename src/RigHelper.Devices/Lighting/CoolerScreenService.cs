@@ -71,8 +71,11 @@ public sealed class CoolerScreenService : IDisposable
 
     private static int Round(float? v) => v is { } f && float.IsFinite(f) ? (int)MathF.Round(f) : 0;
 
+    private int _disposed;
+
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
         _stopping = true;
         _wake.Set();
         _thread.Join(3000);

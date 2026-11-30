@@ -18,8 +18,10 @@ internal sealed class TrayApp : ApplicationContext
     private readonly SensorHub _sensors;
     private readonly LightingEngine _lighting;
     private readonly CoolerScreenService _screen;
-    private readonly EventWaitHandle _showSignal;
-    private readonly RegisteredWaitHandle _showWait;
+    private readonly FanControlService _fans;
+    private FanForm? _fanForm;
+    private readonly EventWaitHandle _showSignal, _quitSignal;
+    private readonly RegisteredWaitHandle _showWait, _quitWait;
     private UpdatesForm? _updatesForm;
 
     public TrayApp(AppSettings settings, string? screenshotDir)
@@ -36,13 +38,24 @@ internal sealed class TrayApp : ApplicationContext
         _form.ScreenSourceChanged += src => { _screen.Source = src; SaveSettings(); };
         _lighting.PresenceChanged += () => { var p = _lighting.Present; _form.ShowLightingDevices(p.Keyboard, p.Mouse, p.Board); };
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
+        _fans = new FanControlService(_sensors,
+            Enum.TryParse<FanMode>(settings.Fans.Mode, out var fanMode) ? fanMode : FanMode.Auto,
+            settings.Fans.CustomCurve, FanChannels());
+        _fans.Problem += msg => _form.BeginInvoke(() => _tray?.ShowBalloonTip(10_000, "Fan handed back to BIOS", msg, ToolTipIcon.Warning));
+        _form.SetFanControlAvailable(Environment.IsPrivilegedProcess);
+        _form.FanModeChanged += mode => { ReconfigureFans(); SaveSettings(); };
+        _form.OpenFansRequested += (_, _) => ShowFans();
+        Program.EmergencyRestore = () => _sensors.RestoreAllFans();
         _form.FormClosing += OnFormClosing;
         _form.OpenUpdatesRequested += (_, _) => ShowUpdates();
         _form.QuitRequested += (_, _) => Exit();
         _form.ElevateRequested += (_, _) => RestartElevated();
         _sensors.Updated += snapshot =>
         {
+            NameFanHeadersOnce(snapshot);
             _form.ShowSensors(snapshot);
+            _fanForm?.ShowSensors(snapshot);
             _form.ShowScreen(_screen.Showing, snapshot.Elevated, _screen.Source);
         };
 
@@ -59,9 +72,13 @@ internal sealed class TrayApp : ApplicationContext
         _updates.NewUpdatesFound += OnNewUpdates;
 
         // A second launch signals this event instead of starting another copy.
-        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEventName);
+        _showSignal = Signals.Create(Signals.Show);
         _showWait = ThreadPool.RegisterWaitForSingleObject(_showSignal,
             (_, _) => _form.BeginInvoke(ShowWindow), null, Timeout.Infinite, executeOnlyOnce: false);
+        // The installer asks for a clean exit (fans back to BIOS, KM10s back to their own effect) before updating.
+        _quitSignal = Signals.Create(Signals.Quit);
+        _quitWait = ThreadPool.RegisterWaitForSingleObject(_quitSignal,
+            (_, _) => _form.BeginInvoke(Exit), null, Timeout.Infinite, executeOnlyOnce: true);
 
         _sensors.Start(TimeSpan.FromSeconds(2));
 
@@ -91,6 +108,55 @@ internal sealed class TrayApp : ApplicationContext
             _screen.Resume();
             _lighting.Resume();
         }
+    }
+
+    /// <summary>Fan header settings → configs. Pumps keep BIOS control.</summary>
+    private List<FanChannelConfig> FanChannels() =>
+        _settings.Fans.Channels.Select(kv => new FanChannelConfig(
+            int.Parse(kv.Key, System.Globalization.CultureInfo.InvariantCulture), kv.Value.Name,
+            kv.Value.Role == "Pump" ? FanRole.Pump : FanRole.Fan,
+            kv.Value.Source == "CpuGpu" ? TempSource.CpuGpu : TempSource.Cpu)).ToList();
+
+    private void ReconfigureFans() =>
+        _fans.Configure(Enum.TryParse<FanMode>(_settings.Fans.Mode, out var m) ? m : FanMode.Auto, _settings.Fans.CustomCurve, FanChannels());
+
+    /// <summary>
+    /// First time fan headers are seen: name them and mark the pump. On this PC (2026-11-30 test) header #3 idles at
+    /// ~2200 RPM, which is a pump, so anything idling above 1900 RPM is treated as a pump (never slowed).
+    /// </summary>
+    private void NameFanHeadersOnce(SensorSnapshot s)
+    {
+        if (s.Channels.Count == 0 || s.Channels.All(c => _settings.Fans.Channels.ContainsKey(c.Index.ToString(System.Globalization.CultureInfo.InvariantCulture)))) return;
+        _form.BeginInvoke(() =>
+        {
+            foreach (var c in s.Channels)
+            {
+                var key = c.Index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (_settings.Fans.Channels.ContainsKey(key)) continue;
+                var pump = c.Rpm > 1900;
+                _settings.Fans.Channels[key] = new FanChannelSetting
+                {
+                    Name = pump ? "Pump" : c.Index == 1 ? "CPU fan" : $"System fan {c.Index - 1}",
+                    Role = pump ? "Pump" : "Fan",
+                    Source = c.Index == 1 ? "Cpu" : "CpuGpu",
+                };
+                Log.Info($"Fan header #{c.Index}: {_settings.Fans.Channels[key].Name} ({c.Rpm:0} RPM)");
+            }
+            ReconfigureFans();
+            SaveSettings();
+        });
+    }
+
+    private void ShowFans()
+    {
+        if (_fanForm is null)
+        {
+            _fanForm = new FanForm(_settings);
+            _fanForm.Applied += (_, _) => { _form.SelectFanMode(FanMode.Custom); ReconfigureFans(); SaveSettings(); };
+        }
+        _fanForm.Show();
+        _fanForm.Activate();
+        if (_sensors.Latest is { } latest) _fanForm.ShowSensors(latest);
     }
 
     private void SaveSettings()
@@ -166,6 +232,13 @@ internal sealed class TrayApp : ApplicationContext
         while (_updates.IsChecking || _updates.Latest is null) await Task.Delay(250);
         await Task.Delay(600);
         Capture(_updatesForm, Path.Combine(dir, "updates.png"));
+        _updatesForm.TopMost = false;
+        _updatesForm.Hide();
+
+        ShowFans();
+        _fanForm!.TopMost = true;
+        await Task.Delay(5000);
+        Capture(_fanForm, Path.Combine(dir, "fans.png"));
         Exit();
     }
 
@@ -177,16 +250,23 @@ internal sealed class TrayApp : ApplicationContext
         Log.Info($"Screenshot saved: {path}");
     }
 
+    private bool _disposed;
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !_disposed)
         {
+            _disposed = true;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            _fans.Stop();
+            _fanForm?.Dispose();
             _screen.Dispose();
             _lighting.Dispose();
             _sensors.Dispose();
             _showWait.Unregister(null);
+            _quitWait.Unregister(null);
             _showSignal.Dispose();
+            _quitSignal.Dispose();
             _tray.Dispose();
             _updatesForm?.Dispose();
             _form.Dispose();

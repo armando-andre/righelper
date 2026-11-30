@@ -5,6 +5,9 @@ namespace RigHelper.Devices.Sensors;
 
 public sealed record FanReading(string Id, string Name, float Rpm);
 
+/// <summary>A motherboard fan header that has a fan on it: 1-based index, live RPM and current duty %.</summary>
+public sealed record FanChannelReading(int Index, float Rpm, float? Duty);
+
 public sealed record SensorSnapshot(
     float? CpuTemp,
     float? GpuTemp,
@@ -18,6 +21,7 @@ public sealed record SensorSnapshot(
     public float? CpuClockMhz { get; init; }
     public float? GpuLoad { get; init; }
     public float? GpuClockMhz { get; init; }
+    public IReadOnlyList<FanChannelReading> Channels { get; init; } = [];
 }
 
 /// <summary>
@@ -29,6 +33,7 @@ public sealed class SensorHub : IDisposable
     private readonly Computer _computer;
     private readonly bool _elevated;
     private readonly Lock _gate = new();
+    private readonly Dictionary<int, IControl> _controls = [];
     private Timer? _timer;
     private bool _opened;
     private int _busy;
@@ -82,6 +87,7 @@ public sealed class SensorHub : IDisposable
         float? cpuTemp = null, gpuTemp = null, ssdTemp = null, cpuPower = null, gpuPower = null;
         float? cpuLoad = null, cpuClock = null, gpuLoad = null, gpuClock = null;
         var fans = new List<FanReading>();
+        var channels = new List<FanChannelReading>();
 
         foreach (var hw in _computer.Hardware)
         {
@@ -109,15 +115,63 @@ public sealed class SensorHub : IDisposable
                     break;
                 case HardwareType.Motherboard:
                     foreach (var sub in hw.SubHardware)
-                    foreach (var s in sub.Sensors.Where(s => s.SensorType == SensorType.Fan && s.Value is > 0))
-                        fans.Add(new FanReading(s.Identifier.ToString(), s.Name, s.Value!.Value));
+                    {
+                        foreach (var s in sub.Sensors.Where(s => s.SensorType == SensorType.Fan && s.Value is > 0))
+                            fans.Add(new FanReading(s.Identifier.ToString(), s.Name, s.Value!.Value));
+                        // Pair "Fan #n" RPM with "Fan #n" control (verified 1:1 on this IT8689E, 2026-11-30).
+                        // A header seen spinning once stays listed at 0 RPM, so the stall watchdog can notice it.
+                        foreach (var fan in sub.Sensors.Where(s => s.SensorType == SensorType.Fan && s.Value is not null))
+                        {
+                            var control = sub.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Control && s.Name == fan.Name);
+                            if (control?.Control is null || !TryIndex(fan.Name, out var index)) continue;
+                            if (fan.Value <= 0 && !_controls.ContainsKey(index)) continue;
+                            _controls[index] = control.Control;
+                            channels.Add(new FanChannelReading(index, fan.Value!.Value, control.Value));
+                        }
+                    }
                     break;
             }
         }
         return new SensorSnapshot(cpuTemp, gpuTemp, ssdTemp, cpuPower, gpuPower, fans, _elevated)
         {
-            CpuLoad = cpuLoad, CpuClockMhz = cpuClock, GpuLoad = gpuLoad, GpuClockMhz = gpuClock,
+            CpuLoad = cpuLoad, CpuClockMhz = cpuClock, GpuLoad = gpuLoad, GpuClockMhz = gpuClock, Channels = channels,
         };
+    }
+
+    private static bool TryIndex(string name, out int index) =>
+        int.TryParse(name.AsSpan(name.LastIndexOf('#') + 1), out index);
+
+    /// <summary>Sets a header's duty (percent), or hands it back to the BIOS when <paramref name="percent"/> is null.</summary>
+    public bool SetFanDuty(int index, float? percent)
+    {
+        lock (_gate)
+        {
+            if (!_opened || !_controls.TryGetValue(index, out var control)) return false;
+            try
+            {
+                if (percent is { } p) control.SetSoftware(Math.Clamp(p, 0, 100));
+                else control.SetDefault();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"Fan #{index}: setting duty failed", ex);
+                return false;
+            }
+        }
+    }
+
+    /// <summary>Every header back to BIOS control.</summary>
+    public void RestoreAllFans()
+    {
+        lock (_gate)
+        {
+            foreach (var (index, control) in _controls)
+            {
+                try { control.SetDefault(); }
+                catch (Exception ex) { Log.Error($"Fan #{index}: restore failed", ex); }
+            }
+        }
     }
 
     private static float? Find(IHardware hw, SensorType type, string name) =>
@@ -129,6 +183,7 @@ public sealed class SensorHub : IDisposable
     public void Dispose()
     {
         _timer?.Dispose();
+        RestoreAllFans();
         lock (_gate)
         {
             if (_opened) _computer.Close();

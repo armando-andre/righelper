@@ -14,7 +14,7 @@ internal sealed class MainForm : Form
 
     private readonly UpdateService _updates;
     private readonly AppSettings _settings;
-    private readonly SectionHeader _cooling = new(Glyphs.GaugeHigh, "Cooling") { Value = "BIOS auto" };
+    private readonly SectionHeader _cooling = new(Glyphs.GaugeHigh, "Cooling");
     private readonly SectionHeader _screen = new(Glyphs.Monitor, "Cooler Screen");
     private readonly SectionHeader _lighting = new(Glyphs.Palette, "Lighting");
     private readonly SectionHeader _mouse = new(Glyphs.Mouse, "Mouse");
@@ -22,6 +22,7 @@ internal sealed class MainForm : Form
     private readonly ToolTip _tips = new() { InitialDelay = 300 };
 
     private readonly Dictionary<ScreenSource, Tile> _screenTiles = [];
+    private readonly Dictionary<FanMode, Tile> _fanTiles = [];
     private readonly Select _effect = new("Default", "Static", "Breathing", "Rainbow", "Off");
     private readonly SwatchButton _color = new(Theme.Accent);
     private readonly Slider _brightness = new() { Minimum = 5, Maximum = 100 };
@@ -30,6 +31,8 @@ internal sealed class MainForm : Form
     public event EventHandler? OpenUpdatesRequested;
     public event Action<LightingState>? LightingChanged;
     public event Action<ScreenSource>? ScreenSourceChanged;
+    public event Action<FanMode>? FanModeChanged;
+    public event EventHandler? OpenFansRequested;
     public event EventHandler? QuitRequested;
     public event EventHandler? ElevateRequested;
 
@@ -97,15 +100,47 @@ internal sealed class MainForm : Form
 
     private Control[] CoolingSection()
     {
-        var tiles = new[]
+        (FanMode Mode, Tile Tile, string Tip)[] options =
+        [
+            (FanMode.Auto, new Tile(Icons.Fan, "Auto"), "BIOS controls the fans (RigHelper doesn't touch them)"),
+            (FanMode.Silent, new Tile(Glyphs.Leaf, "Silent"), "Quiet: fans speed up only when it gets warm"),
+            (FanMode.Balanced, new Tile(Glyphs.GaugeMid, "Balanced"), "Balanced noise and cooling"),
+            (FanMode.Turbo, new Tile(Glyphs.Flame, "Turbo"), "Maximum cooling"),
+            (FanMode.Custom, new Tile(Glyphs.Sliders, "Custom"), "Your own curve: opens the fan curve editor"),
+        ];
+        var current = Enum.TryParse<FanMode>(_settings.Fans.Mode, out var m) ? m : FanMode.Auto;
+        foreach (var (mode, tile, tip) in options)
         {
-            new Tile(Glyphs.Leaf, "Silent"),
-            new Tile(Glyphs.GaugeMid, "Balanced"),
-            new Tile(Glyphs.Flame, "Turbo"),
-            new Tile(Icons.Fan, "Fans"),
-        };
-        foreach (var t in tiles) { t.Enabled = false; _tips.SetToolTip(t, "Fan control: coming soon"); }
-        return [_cooling, UiLayout.Row(ContentWidth, tiles)];
+            _fanTiles[mode] = tile;
+            tile.Selected = mode == current;
+            _tips.SetToolTip(tile, tip);
+            tile.Click += (_, _) =>
+            {
+                if (mode == FanMode.Custom) OpenFansRequested?.Invoke(this, EventArgs.Empty);
+                SelectFanMode(mode);
+            };
+        }
+        _cooling.Value = current.ToString();
+        return [_cooling, UiLayout.Row(ContentWidth, options.Select(o => (Control)o.Tile).ToArray())];
+    }
+
+    /// <summary>Highlights a fan mode tile, saves it and tells the app.</summary>
+    public void SelectFanMode(FanMode mode)
+    {
+        foreach (var (k, t) in _fanTiles) t.Selected = k == mode;
+        _settings.Fans.Mode = mode.ToString();
+        _cooling.Value = mode == FanMode.Auto ? "Auto (BIOS)" : mode.ToString();
+        FanModeChanged?.Invoke(mode);
+    }
+
+    /// <summary>Fan control needs admin rights; without them the tiles are disabled.</summary>
+    public void SetFanControlAvailable(bool available)
+    {
+        foreach (var t in _fanTiles.Values)
+        {
+            t.Enabled = available;
+            if (!available) _tips.SetToolTip(t, "Fan control needs admin: click \"Enable all sensors\" above");
+        }
     }
 
     private Control[] ScreenSection()
@@ -221,7 +256,7 @@ internal sealed class MainForm : Form
         return [_mouse, speed, precision];
     }
 
-    private TableLayoutPanel Footer()
+    private Control Footer()
     {
         var version = new Label
         {
@@ -240,7 +275,19 @@ internal sealed class MainForm : Form
         row.ColumnStyles[0].Width = 40;
         row.ColumnStyles[1].Width = 30;
         row.ColumnStyles[2].Width = 30;
-        return row;
+
+        // "Run at startup" only makes sense for the installed copy (it toggles the scheduled task).
+        if (!Startup.IsInstalledCopy || !Startup.TaskExists()) return row;
+        var startup = new Switch("Run at startup") { Width = ContentWidth, Checked = Startup.IsTaskEnabled() };
+        startup.CheckedChanged += (_, _) =>
+        {
+            if (!Startup.SetTaskEnabled(startup.Checked)) startup.Checked = Startup.IsTaskEnabled();
+        };
+        _tips.SetToolTip(startup, "Start RigHelper (with admin rights, no prompt) when you sign in");
+        var both = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = new Padding(0), BackColor = Theme.Background };
+        both.Controls.Add(startup);
+        both.Controls.Add(row);
+        return both;
     }
 
     // ---------------------------------------------------------------- live data
