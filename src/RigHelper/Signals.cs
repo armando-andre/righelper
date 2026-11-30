@@ -12,7 +12,18 @@ internal static class Signals
     public const string Show = @"Local\RigHelper.Show";
     public const string Quit = @"Local\RigHelper.Quit";
 
-    public static EventWaitHandle Create(string name)
+    /// <summary>Creates the signal, or returns null if another copy's leftover signal can't be opened (signals are optional).</summary>
+    public static EventWaitHandle? TryCreate(string name)
+    {
+        try { return Create(name); }
+        catch (UnauthorizedAccessException ex)
+        {
+            Core.Log.Warn($"Signal {name} unavailable ({ex.Message}); continuing without it");
+            return null;
+        }
+    }
+
+    private static EventWaitHandle Create(string name)
     {
         var security = new EventWaitHandleSecurity();
         var user = WindowsIdentity.GetCurrent().User!;

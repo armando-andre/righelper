@@ -17,15 +17,15 @@ internal sealed class MainForm : Form
     private readonly SectionHeader _cooling = new(Glyphs.GaugeHigh, "Cooling");
     private readonly SectionHeader _screen = new(Glyphs.Monitor, "Cooler Screen");
     private readonly SectionHeader _lighting = new(Glyphs.Palette, "Lighting");
-    private readonly SectionHeader _mouse = new(Glyphs.Mouse, "Mouse");
-    private readonly SectionHeader _ssd = new(Glyphs.Save, "SSD");
     private readonly PillButton _updatesButton = new(Glyphs.Download, "Updates");
     private readonly ToolTip _tips = new() { InitialDelay = 300 };
 
     private readonly Dictionary<ScreenSource, Tile> _screenTiles = [];
     private readonly Dictionary<FanMode, Tile> _fanTiles = [];
-    private string _dpiText = "";
-    private Action? _showSpeed;
+    private readonly Select _effect = new("Default", "Static", "Breathing", "Rainbow", "Off");
+    private readonly SwatchButton _color = new(Theme.Accent);
+    private readonly Slider _brightness = new() { Minimum = 5, Maximum = 100 };
+    private readonly Tile _kbTile = new(Glyphs.Keyboard, "Keyboard"), _mouseTile = new(Glyphs.Mouse, "Mouse"), _boardTile = new(Glyphs.Board, "Motherboard");
     private long _lastDeactivated;
 
     /// <summary>True if this window was in front until a moment ago (a tray click takes focus first).</summary>
@@ -36,22 +36,6 @@ internal sealed class MainForm : Form
         _lastDeactivated = Environment.TickCount64;
         base.OnDeactivate(e);
     }
-
-    /// <summary>Shows the mouse's DPI level (reported by the mouse when its DPI buttons are pressed).</summary>
-    public void ShowDpi(int level, int value)
-    {
-        if (IsDisposed || !IsHandleCreated) return;
-        BeginInvoke(() =>
-        {
-            _dpiText = $"DPI {level}/5 (~{value * 100})";
-            _tips.SetToolTip(_mouse, $"Mouse DPI level {level} of 5. The mouse reports {value}, which looks like {value * 100} DPI.");
-            _showSpeed?.Invoke();
-        });
-    }
-    private readonly Select _effect = new("Default", "Static", "Breathing", "Rainbow", "Off");
-    private readonly SwatchButton _color = new(Theme.Accent);
-    private readonly Slider _brightness = new() { Minimum = 5, Maximum = 100 };
-    private readonly Tile _kbTile = new(Glyphs.Keyboard, "Keyboard"), _mouseTile = new(Glyphs.Mouse, "Mouse"), _boardTile = new(Glyphs.Board, "Motherboard");
 
     public event EventHandler? OpenUpdatesRequested;
     public event Action<LightingState>? LightingChanged;
@@ -89,19 +73,14 @@ internal sealed class MainForm : Form
             Margin = new Padding(0),
             BackColor = Theme.Background,
         };
-        foreach (var header in new[] { _cooling, _screen, _lighting, _mouse, _ssd }) header.Width = ContentWidth;
+        foreach (var header in new[] { _cooling, _screen, _lighting }) header.Width = ContentWidth;
 
         stack.Controls.AddRange(CoolingSection());
         stack.Controls.Add(UiLayout.Gap(10));
         stack.Controls.AddRange(ScreenSection());
         stack.Controls.Add(UiLayout.Gap(10));
         stack.Controls.AddRange(LightingSection());
-        stack.Controls.Add(UiLayout.Gap(10));
-        stack.Controls.AddRange(MouseSection());
-        stack.Controls.Add(UiLayout.Gap(6));
-        stack.Controls.Add(_ssd);
-        _tips.SetToolTip(_ssd, "From the SSD's own health log. Firmware updates are checked in Drivers & Updates.");
-        stack.Controls.Add(UiLayout.Gap(10));
+        stack.Controls.Add(UiLayout.Gap(14));
         stack.Controls.Add(Footer());
         Controls.Add(stack);
 
@@ -275,28 +254,6 @@ internal sealed class MainForm : Form
             _mouseTile.Enabled = mouse;
             _boardTile.Enabled = board;
         });
-    }
-
-    private Control[] MouseSection()
-    {
-        var speed = new Slider { Minimum = 1, Maximum = 20, Width = ContentWidth };
-        var precision = new Switch("Enhance pointer precision") { Width = ContentWidth };
-        try
-        {
-            speed.Value = WindowsMouse.Speed;
-            precision.Checked = WindowsMouse.EnhancePrecision;
-        }
-        catch (System.ComponentModel.Win32Exception ex) { Log.Warn($"Reading mouse settings failed: {ex.Message}"); }
-
-        void ShowSpeed() => _mouse.Detail = (_dpiText.Length > 0 ? _dpiText + "   " : "") + $"Speed {speed.Value}/20";
-        _showSpeed = ShowSpeed;
-        ShowSpeed();
-        speed.ValueChanged += (_, _) => ShowSpeed();
-        speed.ValueCommitted += (_, _) => Apply(() => WindowsMouse.Speed = speed.Value, $"pointer speed {speed.Value}");
-        precision.CheckedChanged += (_, _) => Apply(() => WindowsMouse.EnhancePrecision = precision.Checked, $"pointer precision {precision.Checked}");
-        _tips.SetToolTip(speed, "Windows pointer speed (default 10)");
-        _tips.SetToolTip(precision, "Mouse acceleration. Most gamers keep it off.");
-        return [_mouse, speed, precision];
     }
 
     private Control Footer()

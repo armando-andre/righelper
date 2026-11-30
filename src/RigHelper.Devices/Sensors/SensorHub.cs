@@ -22,12 +22,6 @@ public sealed record SensorSnapshot(
     public float? GpuLoad { get; init; }
     public float? GpuClockMhz { get; init; }
     public IReadOnlyList<FanChannelReading> Channels { get; init; } = [];
-
-    /// <summary>SSD life left (%), from the drive's own health log (100 − "percentage used").</summary>
-    public float? SsdLife { get; init; }
-
-    /// <summary>Total data written to the SSD, in GB.</summary>
-    public float? SsdWrittenGb { get; init; }
 }
 
 /// <summary>
@@ -91,7 +85,7 @@ public sealed class SensorHub : IDisposable
     private SensorSnapshot Read()
     {
         float? cpuTemp = null, gpuTemp = null, ssdTemp = null, cpuPower = null, gpuPower = null;
-        float? cpuLoad = null, cpuClock = null, gpuLoad = null, gpuClock = null, ssdLife = null, ssdWritten = null;
+        float? cpuLoad = null, cpuClock = null, gpuLoad = null, gpuClock = null;
         var fans = new List<FanReading>();
         var channels = new List<FanChannelReading>();
 
@@ -118,8 +112,6 @@ public sealed class SensorHub : IDisposable
                     break;
                 case HardwareType.Storage:
                     ssdTemp ??= Find(hw, SensorType.Temperature, "Composite Temperature") ?? First(hw, SensorType.Temperature);
-                    ssdLife ??= Find(hw, SensorType.Level, "Life") ?? (Find(hw, SensorType.Level, "Percentage Used") is { } used ? 100 - used : null);
-                    ssdWritten ??= Find(hw, SensorType.Data, "Data Written");
                     break;
                 case HardwareType.Motherboard:
                     foreach (var sub in hw.SubHardware)
@@ -143,7 +135,6 @@ public sealed class SensorHub : IDisposable
         return new SensorSnapshot(cpuTemp, gpuTemp, ssdTemp, cpuPower, gpuPower, fans, _elevated)
         {
             CpuLoad = cpuLoad, CpuClockMhz = cpuClock, GpuLoad = gpuLoad, GpuClockMhz = gpuClock, Channels = channels,
-            SsdLife = ssdLife, SsdWrittenGb = ssdWritten,
         };
     }
 

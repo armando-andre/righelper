@@ -19,10 +19,9 @@ internal sealed class TrayApp : ApplicationContext
     private readonly LightingEngine _lighting;
     private readonly CoolerScreenService _screen;
     private readonly FanControlService _fans;
-    private readonly MouseDpiListener _dpi = new();
     private FanForm? _fanForm;
-    private readonly EventWaitHandle _showSignal, _quitSignal;
-    private readonly RegisteredWaitHandle _showWait, _quitWait;
+    private readonly EventWaitHandle? _showSignal, _quitSignal;
+    private readonly RegisteredWaitHandle? _showWait, _quitWait;
     private UpdatesForm? _updatesForm;
 
     public TrayApp(AppSettings settings, string? screenshotDir)
@@ -45,7 +44,6 @@ internal sealed class TrayApp : ApplicationContext
         _fans = new FanControlService(_sensors,
             Enum.TryParse<FanMode>(settings.Fans.Mode, out var fanMode) ? fanMode : FanMode.Auto,
             settings.Fans.CustomCurve, FanChannels());
-        _dpi.DpiChanged += (level, value) => _form.ShowDpi(level, value);
         _fans.Problem += msg => _form.BeginInvoke(() => _tray?.ShowBalloonTip(10_000, "Fan handed back to BIOS", msg, ToolTipIcon.Warning));
         _form.SetFanControlAvailable(Environment.IsPrivilegedProcess);
         _form.FanModeChanged += mode => { ReconfigureFans(); SaveSettings(); if (mode == FanMode.Auto) _form.ShowAutoProfile(_fans.AutoCurrent); };
@@ -77,13 +75,15 @@ internal sealed class TrayApp : ApplicationContext
         _updates.NewUpdatesFound += OnNewUpdates;
 
         // A second launch signals this event instead of starting another copy.
-        _showSignal = Signals.Create(Signals.Show);
-        _showWait = ThreadPool.RegisterWaitForSingleObject(_showSignal,
-            (_, _) => _form.BeginInvoke(ShowWindow), null, Timeout.Infinite, executeOnlyOnce: false);
+        _showSignal = Signals.TryCreate(Signals.Show);
+        if (_showSignal is not null)
+            _showWait = ThreadPool.RegisterWaitForSingleObject(_showSignal,
+                (_, _) => _form.BeginInvoke(ShowWindow), null, Timeout.Infinite, executeOnlyOnce: false);
         // The installer asks for a clean exit (fans back to BIOS, KM10s back to their own effect) before updating.
-        _quitSignal = Signals.Create(Signals.Quit);
-        _quitWait = ThreadPool.RegisterWaitForSingleObject(_quitSignal,
-            (_, _) => _form.BeginInvoke(Exit), null, Timeout.Infinite, executeOnlyOnce: true);
+        _quitSignal = Signals.TryCreate(Signals.Quit);
+        if (_quitSignal is not null)
+            _quitWait = ThreadPool.RegisterWaitForSingleObject(_quitSignal,
+                (_, _) => _form.BeginInvoke(Exit), null, Timeout.Infinite, executeOnlyOnce: true);
 
         _sensors.Start(TimeSpan.FromSeconds(2));
 
@@ -266,15 +266,14 @@ internal sealed class TrayApp : ApplicationContext
             _disposed = true;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             _fans.Stop();
-            _dpi.Dispose();
             _fanForm?.Dispose();
             _screen.Dispose();
             _lighting.Dispose();
             _sensors.Dispose();
-            _showWait.Unregister(null);
-            _quitWait.Unregister(null);
-            _showSignal.Dispose();
-            _quitSignal.Dispose();
+            _showWait?.Unregister(null);
+            _quitWait?.Unregister(null);
+            _showSignal?.Dispose();
+            _quitSignal?.Dispose();
             _tray.Dispose();
             _updatesForm?.Dispose();
             _form.Dispose();
