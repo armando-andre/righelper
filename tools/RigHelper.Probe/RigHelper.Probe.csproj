@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Developer tool: runs RigHelper pieces from the command line and prints the results. Not shipped. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RigHelper.Core\RigHelper.Core.csproj" />
+    <ProjectReference Include="..\..\src\RigHelper.Devices\RigHelper.Devices.csproj" />
+    <ProjectReference Include="..\..\src\RigHelper.Updates\RigHelper.Updates.csproj" />
+  </ItemGroup>
+</Project>

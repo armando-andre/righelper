@@ -19,6 +19,20 @@ public sealed class UpdateSettings
 {
     public bool CheckDaily { get; set; } = true;
     public DateTimeOffset? LastCheck { get; set; }
+
+    /// <summary>NVIDIA's ids for this GPU, found once and reused.</summary>
+    public NvidiaLookup? Nvidia { get; set; }
+
+    /// <summary>"key|version" of updates already announced, so each one notifies only once.</summary>
+    public List<string> Notified { get; set; } = [];
+}
+
+public sealed class NvidiaLookup
+{
+    public string ProductName { get; set; } = "";
+    public int SeriesId { get; set; }
+    public int ProductId { get; set; }
+    public int OsId { get; set; }
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]

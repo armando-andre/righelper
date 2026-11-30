@@ -9,13 +9,15 @@ internal sealed class MainForm : Form
     private static readonly string[] Sections = ["Lighting", "Cooling", "Mouse", "Updates"];
 
     private readonly AppSettings _settings;
+    private readonly UpdateService _updates;
     private readonly Panel _content = new() { Dock = DockStyle.Fill, Padding = new Padding(16) };
     private readonly Dictionary<string, Button> _navButtons = [];
     private readonly Dictionary<string, Control> _pages = [];
 
-    public MainForm(AppSettings settings)
+    public MainForm(AppSettings settings, UpdateService updates)
     {
         _settings = settings;
+        _updates = updates;
         Text = "RigHelper";
         Icon = IconFactory.AppIcon;
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -44,6 +46,11 @@ internal sealed class MainForm : Form
         Controls.Add(nav);
         Theme.Apply(this);
         Select(Sections.Contains(settings.LastTab) ? settings.LastTab : Sections[0]);
+    }
+
+    public void ShowSection(string name)
+    {
+        if (Sections.Contains(name)) Select(name);
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -96,12 +103,12 @@ internal sealed class MainForm : Form
         _settings.LastTab = name;
     }
 
-    private static Control CreatePage(string name) => name switch
+    private Control CreatePage(string name) => name switch
     {
         "Lighting" => new PlaceholderPage("Lighting", "Keyboard, mouse, cooler and motherboard RGB.", "Coming in milestone M4."),
         "Cooling" => new PlaceholderPage("Cooling", "Temperatures, fan curves and the cooler screen.", "Sensors arrive in M2, fan control in M6."),
         "Mouse" => new PlaceholderPage("Mouse", "Pointer speed, DPI and polling rate.", "Coming in milestone M7."),
-        "Updates" => new PlaceholderPage("Updates", "Installed drivers and firmware, and newer versions.", "Coming in milestone M1."),
+        "Updates" => new UpdatesPage(_updates),
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };
 }
