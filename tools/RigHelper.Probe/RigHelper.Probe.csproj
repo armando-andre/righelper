@@ -2,6 +2,8 @@
   <!-- Developer tool: runs RigHelper pieces from the command line and prints the results. Not shipped. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <NoWarn>$(NoWarn);CA1305</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\RigHelper.Core\RigHelper.Core.csproj" />

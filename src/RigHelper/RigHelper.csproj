@@ -7,6 +7,8 @@
     <ApplicationDefaultFont>Segoe UI, 9pt</ApplicationDefaultFont>
     <AssemblyName>RigHelper</AssemblyName>
     <RootNamespace>RigHelper</RootNamespace>
+    <!-- Controls are built in code, not in the visual designer. -->
+    <NoWarn>$(NoWarn);WFO1000</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\RigHelper.Core\RigHelper.Core.csproj" />

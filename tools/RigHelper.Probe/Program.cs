@@ -21,7 +21,50 @@ switch (command)
             Console.WriteLine($"{i.State,-16} {i.Kind,-11} {i.Name,-48} {i.Installed,-28} -> {i.Latest ?? "-",-12} [{i.Source}] {i.Url}");
         break;
     }
+    case "sensors":
+    {
+        // Full LibreHardwareMonitor tree (needs admin + PawnIO for motherboard/CPU sensors).
+        Console.WriteLine($"Admin: {Environment.IsPrivilegedProcess}  PawnIO: {LibreHardwareMonitor.PawnIo.PawnIo.IsInstalled} {LibreHardwareMonitor.PawnIo.PawnIo.Version}");
+        var computer = new LibreHardwareMonitor.Hardware.Computer
+        {
+            IsCpuEnabled = true, IsGpuEnabled = true, IsMotherboardEnabled = true, IsStorageEnabled = true,
+            IsControllerEnabled = true, IsMemoryEnabled = true, IsNetworkEnabled = false, IsPsuEnabled = true,
+        };
+        computer.Open();
+        void Dump(LibreHardwareMonitor.Hardware.IHardware hw, string indent)
+        {
+            hw.Update();
+            Console.WriteLine($"{indent}[{hw.HardwareType}] {hw.Name}  ({hw.Identifier})");
+            foreach (var s in hw.Sensors)
+                Console.WriteLine($"{indent}    {s.SensorType,-12} {s.Name,-36} {(s.Value?.ToString("0.##") ?? "-"),10}  {s.Identifier}");
+            foreach (var sub in hw.SubHardware) Dump(sub, indent + "    ");
+        }
+        foreach (var hw in computer.Hardware) Dump(hw, "");
+        computer.Close();
+        break;
+    }
+    case "glyphs":
+    {
+        // glyphs <startHex> <count> <out.png> : contact sheet of an icon font, to pick icons by eye.
+        int start = Convert.ToInt32(args[1], 16), count = int.Parse(args[2]);
+        const int cols = 24, cell = 52;
+        int rows = (count + cols - 1) / cols;
+        using var bmp = new System.Drawing.Bitmap(cols * cell, rows * cell);
+        using var g = System.Drawing.Graphics.FromImage(bmp);
+        g.Clear(System.Drawing.Color.FromArgb(24, 24, 27));
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        using var icon = new System.Drawing.Font("Segoe Fluent Icons", 18f, System.Drawing.GraphicsUnit.Pixel);
+        using var label = new System.Drawing.Font("Consolas", 9f, System.Drawing.GraphicsUnit.Pixel);
+        for (int i = 0; i < count; i++)
+        {
+            int x = i % cols * cell, y = i / cols * cell;
+            g.DrawString(char.ConvertFromUtf32(start + i), icon, System.Drawing.Brushes.White, x + 14, y + 6);
+            g.DrawString((start + i).ToString("X4"), label, System.Drawing.Brushes.Gray, x + 12, y + 38);
+        }
+        bmp.Save(args[3], System.Drawing.Imaging.ImageFormat.Png);
+        break;
+    }
     default:
-        Console.WriteLine("RigHelper.Probe commands: updates");
+        Console.WriteLine("RigHelper.Probe commands: updates | sensors | glyphs");
         break;
 }
