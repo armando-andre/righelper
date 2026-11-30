@@ -1,6 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Microsoft.Win32;
 using RigHelper.Core;
+using RigHelper.Devices;
+using RigHelper.Devices.Lighting;
 using RigHelper.Devices.Sensors;
 
 namespace RigHelper;
@@ -13,6 +16,8 @@ internal sealed class TrayApp : ApplicationContext
     private readonly MainForm _form;
     private readonly UpdateService _updates;
     private readonly SensorHub _sensors;
+    private readonly LightingEngine _lighting;
+    private readonly CoolerScreenService _screen;
     private readonly EventWaitHandle _showSignal;
     private readonly RegisteredWaitHandle _showWait;
     private UpdatesForm? _updatesForm;
@@ -22,12 +27,24 @@ internal sealed class TrayApp : ApplicationContext
         _settings = settings;
         _updates = new UpdateService(settings);
         _sensors = new SensorHub(Environment.IsPrivilegedProcess);
-        _form = new MainForm(_updates);
+        _form = new MainForm(_updates, settings);
+        _lighting = new LightingEngine(_form.CurrentLighting());
+        _screen = new CoolerScreenService(
+            Enum.TryParse<ScreenSource>(settings.CoolerScreen, out var source) ? source : ScreenSource.Cpu,
+            () => _sensors.Latest);
+        _form.LightingChanged += state => { _lighting.Apply(state); SaveSettings(); };
+        _form.ScreenSourceChanged += src => { _screen.Source = src; SaveSettings(); };
+        _lighting.PresenceChanged += () => { var p = _lighting.Present; _form.ShowLightingDevices(p.Keyboard, p.Mouse, p.Board); };
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
         _form.FormClosing += OnFormClosing;
         _form.OpenUpdatesRequested += (_, _) => ShowUpdates();
         _form.QuitRequested += (_, _) => Exit();
         _form.ElevateRequested += (_, _) => RestartElevated();
-        _sensors.Updated += _form.ShowSensors;
+        _sensors.Updated += snapshot =>
+        {
+            _form.ShowSensors(snapshot);
+            _form.ShowScreen(_screen.Showing, snapshot.Elevated, _screen.Source);
+        };
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open RigHelper", null, (_, _) => ShowWindow());
@@ -57,6 +74,29 @@ internal sealed class TrayApp : ApplicationContext
         var names = string.Join(", ", fresh.Take(3).Select(u => u.Name));
         if (fresh.Count > 3) names += $" and {fresh.Count - 3} more";
         _tray.ShowBalloonTip(10_000, fresh.Count == 1 ? "Update available" : $"{fresh.Count} updates available", names, ToolTipIcon.Info);
+    }
+
+    /// <summary>No USB writes across sleep: a write while Windows tears USB down can lock up the cooler screen.</summary>
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend)
+        {
+            Log.Info("Sleeping: device writes paused");
+            _screen.Pause();
+            _lighting.Pause();
+        }
+        else if (e.Mode == PowerModes.Resume)
+        {
+            Log.Info("Woke up: device writes resume");
+            _screen.Resume();
+            _lighting.Resume();
+        }
+    }
+
+    private void SaveSettings()
+    {
+        try { SettingsStore.Save(_settings); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("Saving settings failed", ex); }
     }
 
     private void ToggleWindow()
@@ -102,8 +142,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void Exit()
     {
-        try { SettingsStore.Save(_settings); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("Saving settings failed", ex); }
+        SaveSettings();
         _tray.Visible = false;
         ExitThread();
     }
@@ -142,6 +181,9 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (disposing)
         {
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            _screen.Dispose();
+            _lighting.Dispose();
             _sensors.Dispose();
             _showWait.Unregister(null);
             _showSignal.Dispose();

@@ -13,6 +13,22 @@ public sealed class AppSettings
     public bool StartMinimized { get; set; }
 
     public UpdateSettings Updates { get; set; } = new();
+
+    public LightingSettings Lighting { get; set; } = new();
+
+    /// <summary>What the AW5D cooler screen shows: "Cpu", "Gpu" or "Default" (the cooler's own reading).</summary>
+    public string CoolerScreen { get; set; } = "Cpu";
+}
+
+public sealed class LightingSettings
+{
+    /// <summary>"Default" (devices keep their own lighting), "Static", "Breathing", "Rainbow" or "Off".</summary>
+    public string Effect { get; set; } = "Default";
+    public string Color { get; set; } = "#3B82F6";
+    public int Brightness { get; set; } = 100;
+    public bool Keyboard { get; set; } = true;
+    public bool Mouse { get; set; } = true;
+    public bool Board { get; set; } = true;
 }
 
 public sealed class UpdateSettings
@@ -25,6 +41,15 @@ public sealed class UpdateSettings
 
     /// <summary>"key|version" of updates already announced, so each one notifies only once.</summary>
     public List<string> Notified { get; set; } = [];
+
+    /// <summary>Items the user checked on the vendor's site and marked as latest (key → version + date).</summary>
+    public Dictionary<string, ConfirmedVersion> Confirmed { get; set; } = [];
+}
+
+public sealed class ConfirmedVersion
+{
+    public string Version { get; set; } = "";
+    public DateTimeOffset At { get; set; }
 }
 
 public sealed class NvidiaLookup

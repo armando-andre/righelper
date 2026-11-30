@@ -1,6 +1,7 @@
 using System.Globalization;
 using RigHelper.Core;
 using RigHelper.Devices;
+using RigHelper.Devices.Lighting;
 using RigHelper.Devices.Sensors;
 using RigHelper.Ui;
 
@@ -12,20 +13,30 @@ internal sealed class MainForm : Form
     private const int ContentWidth = 452;
 
     private readonly UpdateService _updates;
+    private readonly AppSettings _settings;
     private readonly SectionHeader _cooling = new(Glyphs.GaugeHigh, "Cooling") { Value = "BIOS auto" };
-    private readonly SectionHeader _screen = new(Glyphs.Monitor, "Cooler Screen") { Detail = "AW5D" };
+    private readonly SectionHeader _screen = new(Glyphs.Monitor, "Cooler Screen");
     private readonly SectionHeader _lighting = new(Glyphs.Palette, "Lighting");
     private readonly SectionHeader _mouse = new(Glyphs.Mouse, "Mouse");
     private readonly PillButton _updatesButton = new(Glyphs.Download, "Updates");
     private readonly ToolTip _tips = new() { InitialDelay = 300 };
 
+    private readonly Dictionary<ScreenSource, Tile> _screenTiles = [];
+    private readonly Select _effect = new("Default", "Static", "Breathing", "Rainbow", "Off");
+    private readonly SwatchButton _color = new(Theme.Accent);
+    private readonly Slider _brightness = new() { Minimum = 5, Maximum = 100 };
+    private readonly Tile _kbTile = new(Glyphs.Keyboard, "Keyboard"), _mouseTile = new(Glyphs.Mouse, "Mouse"), _boardTile = new(Glyphs.Board, "Motherboard");
+
     public event EventHandler? OpenUpdatesRequested;
+    public event Action<LightingState>? LightingChanged;
+    public event Action<ScreenSource>? ScreenSourceChanged;
     public event EventHandler? QuitRequested;
     public event EventHandler? ElevateRequested;
 
-    public MainForm(UpdateService updates)
+    public MainForm(UpdateService updates, AppSettings settings)
     {
         _updates = updates;
+        _settings = settings;
         Text = "RigHelper";
         Icon = IconFactory.AppIcon;
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -64,6 +75,7 @@ internal sealed class MainForm : Form
         Controls.Add(stack);
 
         _cooling.DetailClicked += (_, _) => ElevateRequested?.Invoke(this, EventArgs.Empty);
+        _screen.DetailClicked += (_, _) => ElevateRequested?.Invoke(this, EventArgs.Empty);
         _updates.Changed += OnUpdatesChanged;
         OnUpdatesChanged();
     }
@@ -98,33 +110,94 @@ internal sealed class MainForm : Form
 
     private Control[] ScreenSection()
     {
-        var tiles = new[]
+        (ScreenSource Source, Tile Tile, string Tip)[] options =
+        [
+            (ScreenSource.Cpu, new Tile(Glyphs.Chip, "CPU"), "CPU temperature, load and clock"),
+            (ScreenSource.Gpu, new Tile(Glyphs.Gamepad, "GPU"), "Graphics card temperature, load and clock"),
+            (ScreenSource.Default, new Tile(Glyphs.Thermometer, "Cooler"), "The cooler's own built-in reading"),
+        ];
+        var current = Enum.TryParse<ScreenSource>(_settings.CoolerScreen, out var parsed) ? parsed : ScreenSource.Cpu;
+        foreach (var (source, tile, tip) in options)
         {
-            new Tile(Glyphs.Chip, "CPU temp"),
-            new Tile(Glyphs.Gamepad, "GPU temp"),
-            new Tile(Glyphs.Block, "Off"),
-        };
-        foreach (var t in tiles) { t.Enabled = false; _tips.SetToolTip(t, "Needs the USB setup step"); }
-        return [_screen, UiLayout.Row(ContentWidth, tiles)];
+            _screenTiles[source] = tile;
+            tile.Selected = source == current;
+            _tips.SetToolTip(tile, tip);
+            tile.Click += (_, _) =>
+            {
+                foreach (var (k, t) in _screenTiles) t.Selected = k == source;
+                _settings.CoolerScreen = source.ToString();
+                _screen.Value = TileName(source);
+                ScreenSourceChanged?.Invoke(source);
+            };
+        }
+        _screen.Value = TileName(current);
+        return [_screen, UiLayout.Row(ContentWidth, options.Select(o => (Control)o.Tile).ToArray())];
+
+        static string TileName(ScreenSource s) => s switch { ScreenSource.Cpu => "CPU", ScreenSource.Gpu => "GPU", _ => "Cooler" };
     }
 
     private Control[] LightingSection()
     {
-        var effect = new Select("Static", "Breathing", "Rainbow", "Off");
-        var color = new SwatchButton(Color.FromArgb(0x3B, 0x82, 0xF6));
-        var sync = new PillButton(Glyphs.Sync, "Sync all");
-        var brightness = new Slider { Minimum = 0, Maximum = 100, Value = 100, Width = ContentWidth };
-        var devices = new[]
+        var l = _settings.Lighting;
+        _effect.SelectedIndex = Math.Max(0, Array.IndexOf(["Default", "Static", "Breathing", "Rainbow", "Off"], l.Effect));
+        try { _color.Color = ColorTranslator.FromHtml(l.Color); } catch (Exception ex) when (ex is ArgumentException or FormatException) { }
+        _brightness.Width = ContentWidth;
+        _brightness.Value = l.Brightness;
+        _kbTile.Selected = l.Keyboard;
+        _mouseTile.Selected = l.Mouse;
+        _boardTile.Selected = l.Board;
+
+        _tips.SetToolTip(_effect, "Default keeps each device's own lighting");
+        _tips.SetToolTip(_brightness, "Brightness");
+        foreach (var tile in new[] { _kbTile, _mouseTile, _boardTile })
         {
-            new Tile(Glyphs.Keyboard, "Keyboard") { Selected = true },
-            new Tile(Glyphs.Mouse, "Mouse") { Selected = true },
-            new Tile(Icons.Fan, "Cooler") { Selected = true },
-            new Tile(Glyphs.Board, "Board") { Selected = true },
-        };
-        Control[] all = [effect, color, sync, brightness, .. devices];
-        foreach (var c in all) { c.Enabled = false; _tips.SetToolTip(c, "Needs the USB setup step"); }
-        _lighting.Detail = "100%";
-        return [_lighting, UiLayout.Row(ContentWidth, effect, color, sync), brightness, UiLayout.Row(ContentWidth, devices)];
+            _tips.SetToolTip(tile, "Include in lighting (click to toggle)");
+            tile.Click += (_, _) => { tile.Selected = !tile.Selected; LightingEdited(); };
+        }
+        _effect.SelectedIndexChanged += (_, _) => LightingEdited();
+        _color.ColorChanged += (_, _) => LightingEdited();
+        _brightness.ValueChanged += (_, _) => _lighting.Detail = $"{_brightness.Value}%";
+        _brightness.ValueCommitted += (_, _) => LightingEdited();
+        RefreshLightingControls();
+        return [_lighting, UiLayout.Row(ContentWidth, _effect, _color), _brightness, UiLayout.Row(ContentWidth, _kbTile, _mouseTile, _boardTile)];
+    }
+
+    public LightingState CurrentLighting() => new(
+        Enum.TryParse<LightEffect>(_effect.SelectedItem, out var e) ? e : LightEffect.Default,
+        new Rgb(_color.Color.R, _color.Color.G, _color.Color.B),
+        _brightness.Value, _kbTile.Selected, _mouseTile.Selected, _boardTile.Selected);
+
+    private void LightingEdited()
+    {
+        var state = CurrentLighting();
+        var l = _settings.Lighting;
+        l.Effect = state.Effect.ToString();
+        l.Color = state.Color.ToHex();
+        l.Brightness = state.Brightness;
+        (l.Keyboard, l.Mouse, l.Board) = (state.Keyboard, state.Mouse, state.Board);
+        RefreshLightingControls();
+        LightingChanged?.Invoke(state);
+    }
+
+    private void RefreshLightingControls()
+    {
+        var effect = _effect.SelectedItem ?? "Default";
+        _lighting.Value = effect;
+        _lighting.Detail = effect is "Default" or "Off" ? "" : $"{_brightness.Value}%";
+        _color.Enabled = effect is "Static" or "Breathing";
+        _brightness.Enabled = effect is "Static" or "Breathing" or "Rainbow";
+    }
+
+    /// <summary>Greys out tiles of devices that are not plugged in.</summary>
+    public void ShowLightingDevices(bool keyboard, bool mouse, bool board)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        BeginInvoke(() =>
+        {
+            _kbTile.Enabled = keyboard;
+            _mouseTile.Enabled = mouse;
+            _boardTile.Enabled = board;
+        });
     }
 
     private Control[] MouseSection()
@@ -191,6 +264,18 @@ internal sealed class MainForm : Form
                 _cooling.DetailColor = Theme.Accent;
                 _tips.SetToolTip(_cooling, "CPU, fan and SSD sensors need admin rights. Click to restart RigHelper as admin.");
             }
+        });
+    }
+
+    /// <summary>Shows what the cooler screen is displaying right now.</summary>
+    public void ShowScreen((int Temp, int Load, int Mhz)? showing, bool elevated, ScreenSource source)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        BeginInvoke(() =>
+        {
+            if (showing is { } r) { _screen.Detail = $"{r.Temp}°C  ·  {r.Load}%  ·  {r.Mhz} MHz"; _screen.DetailColor = null; }
+            else if (source == ScreenSource.Cpu && !elevated) { _screen.Detail = "Needs admin  ·  Enable"; _screen.DetailColor = Theme.Accent; }
+            else { _screen.Detail = source == ScreenSource.Default ? "Cooler's own reading" : "Waiting for cooler…"; _screen.DetailColor = null; }
         });
     }
 

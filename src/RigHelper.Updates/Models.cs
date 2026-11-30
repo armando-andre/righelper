@@ -28,6 +28,8 @@ public enum UpdateState
     NoneOffered,
     /// <summary>The vendor has no public feed; the user checks the official page.</summary>
     CheckManually,
+    /// <summary>The user checked the official page and marked the installed version as the latest.</summary>
+    Confirmed,
     Error,
 }
 

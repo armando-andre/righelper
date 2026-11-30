@@ -13,6 +13,9 @@ internal sealed class UpdateService : IDisposable
     private readonly UpdateChecker _checker;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = (int)TimeSpan.FromMinutes(2).TotalMilliseconds };
 
+    private UpdateReport? _raw;
+
+    /// <summary>The last check, with the user's "mark as latest" confirmations applied.</summary>
     public UpdateReport? Latest { get; private set; }
     public bool IsChecking { get; private set; }
 
@@ -48,21 +51,50 @@ internal sealed class UpdateService : IDisposable
         Changed?.Invoke();
         try
         {
-            Latest = await _checker.CheckAsync();
-            _settings.Updates.LastCheck = Latest.CheckedAt;
-            Announce(Latest);
+            _raw = await _checker.CheckAsync();
+            _settings.Updates.LastCheck = _raw.CheckedAt;
+            ApplyConfirmations();
+            Announce(Latest!);
             SettingsStore.Save(_settings);
         }
         catch (Exception ex)
         {
             Log.Error("Update check failed", ex);
-            Latest = new UpdateReport(DateTimeOffset.Now, Latest?.Items ?? [], [ex.Message]);
+            _raw = new UpdateReport(DateTimeOffset.Now, _raw?.Items ?? [], [ex.Message]);
+            ApplyConfirmations();
         }
         finally
         {
             IsChecking = false;
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>The user checked the official page: remember the installed version as the latest.</summary>
+    public void Confirm(UpdateStatus item)
+    {
+        _settings.Updates.Confirmed[item.Key] = new ConfirmedVersion { Version = item.Installed, At = DateTimeOffset.Now };
+        Log.Info($"User confirmed latest: {item.Key} = {item.Installed}");
+        SaveAndRefresh();
+    }
+
+    public void Forget(UpdateStatus item)
+    {
+        if (_settings.Updates.Confirmed.Remove(item.Key)) SaveAndRefresh();
+    }
+
+    private void SaveAndRefresh()
+    {
+        try { SettingsStore.Save(_settings); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("Saving settings failed", ex); }
+        ApplyConfirmations();
+        Changed?.Invoke();
+    }
+
+    private void ApplyConfirmations()
+    {
+        if (_raw is null) return;
+        Latest = _raw with { Items = Confirmations.Apply(_raw.Items, _settings.Updates.Confirmed, DateTimeOffset.Now) };
     }
 
     private void Announce(UpdateReport report)

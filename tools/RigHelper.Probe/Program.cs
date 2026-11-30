@@ -64,7 +64,61 @@ switch (command)
         bmp.Save(args[3], System.Drawing.Imaging.ImageFormat.Png);
         break;
     }
+    case "hid":
+    {
+        // Read-only: list HID collections of the devices RigHelper drives (no reports are sent).
+        foreach (var d in HidSharp.DeviceList.Local.GetHidDevices().Where(d => d.VendorID is 0x3402 or 0x048D).OrderBy(d => d.ProductID))
+        {
+            string usage = "?";
+            try
+            {
+                var items = d.GetReportDescriptor().DeviceItems;
+                usage = string.Join(",", items.SelectMany(i => i.Usages.GetAllValues()).Select(u => $"{u >> 16:X4}:{u & 0xFFFF:X4}").Distinct());
+            }
+            catch (Exception ex) { usage = "err " + ex.GetType().Name; }
+            Console.WriteLine($"{d.VendorID:X4}:{d.ProductID:X4} feat={d.GetMaxFeatureReportLength(),3} in={d.GetMaxInputReportLength(),3} out={d.GetMaxOutputReportLength(),3} usage={usage}  {d.GetFriendlyName()}");
+        }
+        break;
+    }
+    case "fusion-info":
+    {
+        // Query only (CC 60 = "send me your info block"); changes no lighting.
+        using var port = new RigHelper.Devices.Hid.HidPort("probe fusion", 0x048D, 0x5702, 64, 0xFF89);
+        Console.WriteLine($"open: {port.TryOpen()}  request: {port.SetFeature(RigHelper.Devices.Protocols.Fusion2Protocol.InfoRequest())}");
+        var raw = port.GetFeature(0xCC);
+        Console.WriteLine(raw is null ? "no reply" : $"info: {RigHelper.Devices.Protocols.Fusion2Protocol.ParseInfo(raw)}  raw: {Convert.ToHexString(raw[..16])}");
+        break;
+    }
+    case "screen-test":
+    {
+        // Shows 42 C / 12 % / 4321 MHz for ~10 s, then stops (the cooler returns to its own reading).
+        using var screen = new RigHelper.Devices.Lighting.Aw5Screen();
+        for (var i = 0; i < 10; i++)
+        {
+            Console.WriteLine($"cycle {i}: {(screen.Render(42, 12, 4321) ? "accepted" : "FAILED")}");
+            Thread.Sleep(RigHelper.Devices.Protocols.Aw5Protocol.CycleMs);
+        }
+        break;
+    }
+    case "kb-test":
+    {
+        // Green for 5 s on keyboard + mouse, then hand back to the device's own effect.
+        using var kb = new RigHelper.Devices.Lighting.ChimeraDevice(RigHelper.Devices.Protocols.ChimeraKind.Keyboard);
+        using var mouse = new RigHelper.Devices.Lighting.ChimeraDevice(RigHelper.Devices.Protocols.ChimeraKind.Mouse);
+        var green = new RigHelper.Devices.Rgb(0, 255, 60);
+        for (var i = 0; i < 5; i++)
+        {
+            var k = kb.Write(Enumerable.Repeat(green, 24).ToArray());
+            var m = mouse.Write(Enumerable.Repeat(green, 3).ToArray());
+            Console.WriteLine($"second {i}: keyboard {(k ? "ok" : "FAILED")}, mouse {(m ? "ok" : "FAILED")}");
+            Thread.Sleep(1000);
+        }
+        kb.Release();
+        mouse.Release();
+        Console.WriteLine("released to firmware");
+        break;
+    }
     default:
-        Console.WriteLine("RigHelper.Probe commands: updates | sensors | glyphs");
+        Console.WriteLine("RigHelper.Probe commands: updates | sensors | glyphs | hid | fusion-info | screen-test | kb-test");
         break;
 }

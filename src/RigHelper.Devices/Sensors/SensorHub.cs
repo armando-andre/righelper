@@ -12,7 +12,13 @@ public sealed record SensorSnapshot(
     float? CpuPower,
     float? GpuPower,
     IReadOnlyList<FanReading> Fans,
-    bool Elevated);
+    bool Elevated)
+{
+    public float? CpuLoad { get; init; }
+    public float? CpuClockMhz { get; init; }
+    public float? GpuLoad { get; init; }
+    public float? GpuClockMhz { get; init; }
+}
 
 /// <summary>
 /// Polls LibreHardwareMonitor in the background. CPU, motherboard (fans) and SSD sensors need admin + PawnIO;
@@ -74,6 +80,7 @@ public sealed class SensorHub : IDisposable
     private SensorSnapshot Read()
     {
         float? cpuTemp = null, gpuTemp = null, ssdTemp = null, cpuPower = null, gpuPower = null;
+        float? cpuLoad = null, cpuClock = null, gpuLoad = null, gpuClock = null;
         var fans = new List<FanReading>();
 
         foreach (var hw in _computer.Hardware)
@@ -86,10 +93,16 @@ public sealed class SensorHub : IDisposable
                 case HardwareType.Cpu:
                     cpuTemp ??= Find(hw, SensorType.Temperature, "Core (Tctl/Tdie)") ?? First(hw, SensorType.Temperature);
                     cpuPower ??= Find(hw, SensorType.Power, "Package");
+                    cpuLoad ??= Find(hw, SensorType.Load, "CPU Total");
+                    // Fastest core right now (what a "CPU clock" readout usually means).
+                    cpuClock ??= hw.Sensors.Where(s => s.SensorType == SensorType.Clock && s.Name.StartsWith("Core #", StringComparison.Ordinal) && s.Value is not null)
+                        .Select(s => s.Value).DefaultIfEmpty(null).Max();
                     break;
                 case HardwareType.GpuNvidia:
                     gpuTemp ??= Find(hw, SensorType.Temperature, "GPU Core");
                     gpuPower ??= Find(hw, SensorType.Power, "GPU Package");
+                    gpuLoad ??= Find(hw, SensorType.Load, "GPU Core");
+                    gpuClock ??= Find(hw, SensorType.Clock, "GPU Core");
                     break;
                 case HardwareType.Storage:
                     ssdTemp ??= Find(hw, SensorType.Temperature, "Composite Temperature") ?? First(hw, SensorType.Temperature);
@@ -101,7 +114,10 @@ public sealed class SensorHub : IDisposable
                     break;
             }
         }
-        return new SensorSnapshot(cpuTemp, gpuTemp, ssdTemp, cpuPower, gpuPower, fans, _elevated);
+        return new SensorSnapshot(cpuTemp, gpuTemp, ssdTemp, cpuPower, gpuPower, fans, _elevated)
+        {
+            CpuLoad = cpuLoad, CpuClockMhz = cpuClock, GpuLoad = gpuLoad, GpuClockMhz = gpuClock,
+        };
     }
 
     private static float? Find(IHardware hw, SensorType type, string name) =>

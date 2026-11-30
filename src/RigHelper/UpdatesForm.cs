@@ -50,6 +50,7 @@ internal sealed class UpdatesForm : Form
         };
         stack.Controls.Add(top);
         stack.Controls.Add(_list);
+        stack.Controls.Add(new Legend { Width = ListWidth });
         Controls.Add(stack);
 
         Theme.DarkScrollbars(_list);
@@ -98,7 +99,7 @@ internal sealed class UpdatesForm : Form
                 _list.Controls.Add(new SectionHeader(glyph, name) { Width = ListWidth, Margin = new Padding(0, 8, 0, 0) });
                 foreach (var item in group)
                 {
-                    var row = new UpdateRow(item) { Width = ListWidth };
+                    var row = new UpdateRow(item, _service) { Width = ListWidth };
                     _tips.SetToolTip(row, row.Tip);
                     _list.Controls.Add(row);
                 }
@@ -128,53 +129,131 @@ internal sealed class UpdatesForm : Form
     }
 }
 
-/// <summary>One line: name · installed version · status (icon + short text, colored).</summary>
+/// <summary>
+/// One line: name · installed version · status. Click a "Check site" row to open the official page; the status
+/// then turns into a "Mark latest" button. Right-click for all actions.
+/// </summary>
 internal sealed class UpdateRow : UiControl
 {
     private readonly UpdateStatus _item;
+    private readonly UpdateService _service;
+    private bool _awaitingConfirm;
 
-    public UpdateRow(UpdateStatus item)
+    public UpdateRow(UpdateStatus item, UpdateService service)
     {
         _item = item;
+        _service = service;
         Height = 32;
         Margin = new Padding(0, 1, 0, 1);
         Cursor = item.Url is null ? Cursors.Default : Cursors.Hand;
-        Tip = $"Source: {item.Source}" + (item.Note is null ? "" : $"\n{item.Note}") + (item.Url is null ? "" : "\nClick to open");
+        Tip = item.State switch
+        {
+            UpdateState.UpToDate => $"Newest version, checked with {item.Source}.",
+            UpdateState.NoneOffered => "Windows Update has nothing newer for this device.",
+            UpdateState.CheckManually => "This maker has no automatic version feed. Click to open the official page, then mark the version as latest.",
+            UpdateState.UpdateAvailable => $"Newer version found by {item.Source}.",
+            _ => $"Source: {item.Source}",
+        } + (item.Note is null ? "" : $"\n{item.Note}");
     }
 
     public string Tip { get; }
 
+    private int StatusWidth => (int)S(150);
+    private bool InStatus(int x) => x > Width - StatusWidth - (int)S(10);
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = Begin(e);
-        if (Hover && _item.Url is not null) DrawBox(g, Inner, fill: Theme.SurfaceHover);
-        else if (Hover) DrawBox(g, Inner);
+        if (Hover) DrawBox(g, Inner, fill: _item.Url is null ? Theme.Surface : Theme.SurfaceHover);
 
-        int statusW = (int)S(150), versionW = (int)S(170), pad = (int)S(10);
+        int statusW = StatusWidth, versionW = (int)S(170), pad = (int)S(10);
         var nameW = Width - statusW - versionW - pad * 2;
         DrawText(g, _item.Name, Font, new Rectangle(pad, 0, nameW, Height), Theme.Text, TextFormatFlags.VerticalCenter);
         DrawText(g, _item.Installed, Font, new Rectangle(pad + nameW, 0, versionW, Height), Theme.TextDim, TextFormatFlags.VerticalCenter);
 
-        var (glyph, text, color) = _item.State switch
+        if (_awaitingConfirm)
         {
-            UpdateState.UpdateAvailable => (Glyphs.ArrowUp, _item.Latest ?? "available", Theme.Warn),
-            UpdateState.UpToDate => (Glyphs.Check, _item.Latest ?? "current", Theme.Good),
-            UpdateState.CheckManually => (Glyphs.Open, "Check site", Theme.Accent),
-            UpdateState.NoneOffered => ("", "—", Theme.TextDisabled),
-            _ => (Glyphs.Warning, "Error", Theme.Bad),
+            var pill = new RectangleF(Width - pad - S(112), S(4), S(112), Height - S(8));
+            using (var path = Rounded(pill, S(6)))
+            using (var b = new SolidBrush(Theme.Accent))
+                g.FillPath(b, path);
+            DrawText(g, $"{Glyphs.Check}", Glyphs.Font(8f), new Rectangle((int)(pill.X + S(10)), 0, (int)S(14), Height), Color.White, TextFormatFlags.VerticalCenter);
+            DrawText(g, "Mark latest", Font, new Rectangle((int)(pill.X + S(28)), 0, (int)S(80), Height), Color.White, TextFormatFlags.VerticalCenter);
+            return;
+        }
+
+        var (glyph, text, glyphColor, textColor) = _item.State switch
+        {
+            UpdateState.UpdateAvailable => (Glyphs.ArrowUp, _item.Latest ?? "available", Theme.Warn, Theme.Warn),
+            UpdateState.UpToDate => (Glyphs.Check, _item.Latest ?? _item.Installed, Theme.Good, Theme.Good),
+            UpdateState.Confirmed => (Glyphs.Check, _item.Installed, Theme.Good, Theme.TextDim),
+            UpdateState.NoneOffered => (Glyphs.Check, _item.Installed, Theme.Good, Theme.TextDim),
+            UpdateState.CheckManually => (Glyphs.Open, "Check site", Theme.Accent, Theme.Accent),
+            _ => (Glyphs.Warning, "Error", Theme.Bad, Theme.Bad),
         };
         var right = Width - pad;
         var textW = Math.Min(statusW - (int)S(20), TextRenderer.MeasureText(g, text, Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width + 2);
-        DrawText(g, text, Font, new Rectangle(right - textW, 0, textW, Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
-        if (glyph.Length > 0)
-            DrawText(g, glyph, Glyphs.Font(9f), new Rectangle(right - textW - (int)S(20), 0, (int)S(16), Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+        DrawText(g, text, Font, new Rectangle(right - textW, 0, textW, Height), textColor, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+        DrawText(g, glyph, Glyphs.Font(9f), new Rectangle(right - textW - (int)S(20), 0, (int)S(16), Height), glyphColor, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
     }
 
-    protected override void OnClick(EventArgs e)
+    protected override void OnMouseClick(MouseEventArgs e)
     {
-        base.OnClick(e);
+        base.OnMouseClick(e);
+        if (e.Button == MouseButtons.Right) { ShowMenu(e.Location); return; }
+        if (e.Button != MouseButtons.Left) return;
+        if (_awaitingConfirm && InStatus(e.X)) { _service.Confirm(_item); return; }
+        OpenPage();
+        if (_item.State == UpdateState.CheckManually) { _awaitingConfirm = true; Invalidate(); }
+    }
+
+    private void ShowMenu(Point at)
+    {
+        var menu = new ContextMenuStrip();
+        Theme.Apply(menu);
+        if (_item.Url is not null) menu.Items.Add("Open official page", null, (_, _) => OpenPage());
+        if (_item.State == UpdateState.CheckManually) menu.Items.Add("Mark installed version as latest", null, (_, _) => _service.Confirm(_item));
+        if (_item.State == UpdateState.Confirmed) menu.Items.Add("Forget my confirmation", null, (_, _) => _service.Forget(_item));
+        if (menu.Items.Count == 0) { menu.Dispose(); return; }
+        menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
+        menu.Show(this, at);
+    }
+
+    private void OpenPage()
+    {
         if (_item.Url is null) return;
         try { Process.Start(new ProcessStartInfo(_item.Url) { UseShellExecute = true }); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { Core.Log.Warn($"Could not open {_item.Url}: {ex.Message}"); }
+    }
+}
+
+/// <summary>Tiny icon legend under the list.</summary>
+internal sealed class Legend : UiControl
+{
+    public Legend()
+    {
+        Height = 30;
+        Cursor = Cursors.Default;
+        SetStyle(ControlStyles.Selectable, false);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = Begin(e);
+        var x = (int)S(4);
+        foreach (var (glyph, color, text) in new[]
+                 {
+                     (Glyphs.Check, Theme.Good, "Latest"),
+                     (Glyphs.ArrowUp, Theme.Warn, "Update available"),
+                     (Glyphs.Open, Theme.Accent, "Check maker's site"),
+                 })
+        {
+            DrawText(g, glyph, Glyphs.Font(8f), new Rectangle(x, 0, (int)S(14), Height), color, TextFormatFlags.VerticalCenter);
+            x += (int)S(18);
+            var w = TextRenderer.MeasureText(g, text, Theme.Small, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+            DrawText(g, text, Theme.Small, new Rectangle(x, 0, w + 2, Height), Theme.TextDim, TextFormatFlags.VerticalCenter);
+            x += w + (int)S(22);
+        }
+        DrawText(g, "Hover a row for details", Theme.Small, new Rectangle(0, 0, Width - (int)S(4), Height), Theme.TextDisabled, TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
     }
 }

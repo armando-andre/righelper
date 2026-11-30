@@ -1,0 +1,15 @@
+# Credits
+
+RigHelper talks to the hardware directly. The device protocols were learned from these open-source projects and re-implemented in RigHelper's own code:
+
+| Device | Learned from | License |
+|---|---|---|
+| iBUYPOWER Chimera KM10 keyboard and mouse lighting (3402:0305, 3402:0201) | [HYTE Nexus service](https://github.com/hello-nexus/nexus-service): `IbpPeripheralProtocol.cs` | AGPL-3.0 |
+| iBUYPOWER AW5D cooler screen, Levelplay variant (3402:0406) | [HYTE Nexus service](https://github.com/hello-nexus/nexus-service): `Aw5Protocol.cs`, `Aw5Hub.cs` | AGPL-3.0 |
+| Gigabyte RGB Fusion 2 USB, ITE IT5701/IT5702 (048D:5702) | [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) (Nexus fork `openrgb-headless`): `GigabyteRGBFusion2USBController` | GPL-2.0-only |
+
+Libraries:
+- [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0), used for sensors and fans, through [PawnIO](https://github.com/namazso/PawnIO.Setup).
+- [HidSharp](https://www.zer7.com/software/hidsharp) (Apache-2.0), used for USB HID.
+
+The icons come from the Segoe Fluent Icons font that ships with Windows 11.

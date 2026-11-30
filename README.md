@@ -11,6 +11,17 @@ Rules it follows:
 - No background service, no listening ports, no telemetry.
 - It never installs drivers or flashes firmware by itself.
 
+## Status
+| Area | State |
+|---|---|
+| Updates tracker | ✅ NVIDIA, Windows Update and winget are checked automatically; other makers can be marked as checked |
+| Sensors | ✅ CPU, GPU, SSD and RAM temperatures plus fan RPM. Full sensors need admin and PawnIO |
+| Mouse (Windows pointer speed and precision) | ✅ |
+| Lighting: KM10 keyboard and mouse, motherboard (D_LED + LED_C) | ✅ Default / Static / Breathing / Rainbow / Off |
+| AW5D cooler screen | ✅ Shows CPU or GPU temperature, load % and clock, or the cooler's own reading |
+| Fan curves | ⏳ next |
+| KM10 DPI / polling rate | ❌ protocol unknown (Nexus doesn't support it either) |
+
 ## Build
 ```
 dotnet build RigHelper.slnx
