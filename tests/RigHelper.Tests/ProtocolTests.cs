@@ -104,3 +104,16 @@ public sealed class ProtocolTests
         Assert.Equal(new Rgb(0, 255, 0), EffectMath.Hue(1 / 3.0));
     }
 }
+
+public sealed class MouseDpiTests
+{
+    [Theory]
+    [InlineData("0701C10C00000000", 1, 12)]
+    [InlineData("0701C32300000000", 3, 35)]
+    [InlineData("0701C56400000000", 5, 100)]
+    public void Parses_dpi_reports(string hex, int level, int value) =>
+        Assert.Equal((level, value), RigHelper.Devices.Lighting.MouseDpiListener.Parse(Convert.FromHexString(hex)));
+
+    [Fact]
+    public void Ignores_other_reports() => Assert.Null(RigHelper.Devices.Lighting.MouseDpiListener.Parse(Convert.FromHexString("0102030400000000")));
+}

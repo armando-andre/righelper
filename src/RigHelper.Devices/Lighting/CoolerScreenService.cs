@@ -3,8 +3,8 @@ using RigHelper.Devices.Sensors;
 
 namespace RigHelper.Devices.Lighting;
 
-/// <summary>What the AW5D screen shows. Default = the cooler's own reading (RigHelper sends nothing).</summary>
-public enum ScreenSource { Cpu, Gpu, Default }
+/// <summary>What the AW5D screen shows. Hottest = whichever of CPU and GPU is warmer right now.</summary>
+public enum ScreenSource { Cpu, Gpu, Hottest }
 
 /// <summary>Feeds the AW5D screen once per cycle from the latest sensor snapshot.</summary>
 public sealed class CoolerScreenService : IDisposable
@@ -59,13 +59,16 @@ public sealed class CoolerScreenService : IDisposable
     {
         if (_paused || Environment.TickCount64 < Interlocked.Read(ref _resumeAt)) return;
         var s = _sensors();
-        var reading = _source switch
+        var source = _source == ScreenSource.Hottest
+            ? ((s?.GpuTemp ?? 0) > (s?.CpuTemp ?? 0) ? ScreenSource.Gpu : ScreenSource.Cpu)
+            : _source;
+        var reading = source switch
         {
             ScreenSource.Cpu when s?.CpuTemp is { } t => (Round(t), Round(s.CpuLoad), Round(s.CpuClockMhz)),
             ScreenSource.Gpu when s?.GpuTemp is { } t => (Round(t), Round(s.GpuLoad), Round(s.GpuClockMhz)),
             _ => ((int, int, int)?)null,
         };
-        if (reading is not { } r) { Showing = null; return; } // cooler falls back to its own reading
+        if (reading is not { } r) { Showing = null; return; } // no reading (e.g. CPU sensors need admin)
         Showing = _screen.Render(r.Item1, r.Item2, r.Item3) ? r : null;
     }
 

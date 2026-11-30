@@ -19,6 +19,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly LightingEngine _lighting;
     private readonly CoolerScreenService _screen;
     private readonly FanControlService _fans;
+    private readonly MouseDpiListener _dpi = new();
     private FanForm? _fanForm;
     private readonly EventWaitHandle _showSignal, _quitSignal;
     private readonly RegisteredWaitHandle _showWait, _quitWait;
@@ -44,6 +45,7 @@ internal sealed class TrayApp : ApplicationContext
         _fans = new FanControlService(_sensors,
             Enum.TryParse<FanMode>(settings.Fans.Mode, out var fanMode) ? fanMode : FanMode.Auto,
             settings.Fans.CustomCurve, FanChannels());
+        _dpi.DpiChanged += (level, value) => _form.ShowDpi(level, value);
         _fans.Problem += msg => _form.BeginInvoke(() => _tray?.ShowBalloonTip(10_000, "Fan handed back to BIOS", msg, ToolTipIcon.Warning));
         _form.SetFanControlAvailable(Environment.IsPrivilegedProcess);
         _form.FanModeChanged += mode => { ReconfigureFans(); SaveSettings(); };
@@ -167,9 +169,10 @@ internal sealed class TrayApp : ApplicationContext
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("Saving settings failed", ex); }
     }
 
+    /// <summary>Tray click: hide only if the window was in front; if it's open but behind other windows, bring it forward.</summary>
     private void ToggleWindow()
     {
-        if (_form.Visible && _form.WindowState != FormWindowState.Minimized) _form.Hide();
+        if (_form.Visible && _form.WindowState != FormWindowState.Minimized && _form.WasActiveJustNow) _form.Hide();
         else ShowWindow();
     }
 
@@ -261,6 +264,7 @@ internal sealed class TrayApp : ApplicationContext
             _disposed = true;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             _fans.Stop();
+            _dpi.Dispose();
             _fanForm?.Dispose();
             _screen.Dispose();
             _lighting.Dispose();

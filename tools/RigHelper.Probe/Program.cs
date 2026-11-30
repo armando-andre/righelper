@@ -154,7 +154,41 @@ switch (command)
         }
         break;
     }
+    case "hid-listen":
+    {
+        // Read-only: print input reports from every openable collection of VID:PID for N seconds.
+        int vid = Convert.ToInt32(args[1], 16), pid = Convert.ToInt32(args[2], 16), seconds = int.Parse(args[3]);
+        var until = DateTime.Now.AddSeconds(seconds);
+        var threads = new List<Thread>();
+        foreach (var d in HidSharp.DeviceList.Local.GetHidDevices(vid, pid).Where(d => d.GetMaxInputReportLength() > 0))
+        {
+            string usage;
+            try { usage = string.Join(",", d.GetReportDescriptor().DeviceItems.SelectMany(i => i.Usages.GetAllValues()).Select(u => $"{u >> 16:X4}:{u & 0xFFFF:X4}").Distinct()); }
+            catch { usage = "?"; }
+            if (!d.TryOpen(out var stream)) { Console.WriteLine($"[{usage} in={d.GetMaxInputReportLength()}] not openable (owned by Windows)"); continue; }
+            Console.WriteLine($"[{usage} in={d.GetMaxInputReportLength()}] listening");
+            var t = new Thread(() =>
+            {
+                using (stream)
+                {
+                    stream.ReadTimeout = 500;
+                    var buf = new byte[d.GetMaxInputReportLength()];
+                    while (DateTime.Now < until)
+                    {
+                        try { var n = stream.Read(buf); Console.WriteLine($"{DateTime.Now:HH:mm:ss.fff} [{usage}] {Convert.ToHexString(buf, 0, n)}"); }
+                        catch (TimeoutException) { }
+                        catch (IOException) { break; }
+                    }
+                }
+            }) { IsBackground = true };
+            t.Start();
+            threads.Add(t);
+        }
+        foreach (var t in threads) t.Join();
+        Console.WriteLine("done");
+        break;
+    }
     default:
-        Console.WriteLine("RigHelper.Probe commands: updates | sensors | glyphs | hid | fusion-info | screen-test | kb-test | fan-identify");
+        Console.WriteLine("RigHelper.Probe commands: updates | sensors | glyphs | hid | fusion-info | screen-test | kb-test | fan-identify | hid-listen");
         break;
 }

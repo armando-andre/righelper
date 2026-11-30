@@ -14,7 +14,7 @@ public static class FanCurves
     public static readonly int[] Temps = [30, 40, 50, 60, 70, 80, 90, 100];
     public static readonly int[] Silent = [30, 30, 32, 40, 55, 75, 100, 100];
     public static readonly int[] Balanced = [35, 35, 40, 50, 65, 80, 100, 100];
-    public static readonly int[] Turbo = [50, 55, 60, 70, 85, 100, 100, 100];
+    public static readonly int[] Turbo = [70, 75, 80, 85, 95, 100, 100, 100];
 
     /// <summary>Lowest duty RigHelper ever sets on a fan (some fans stop below ~20 %).</summary>
     public const int FloorPercent = 30;

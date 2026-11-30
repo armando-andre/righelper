@@ -23,6 +23,30 @@ internal sealed class MainForm : Form
 
     private readonly Dictionary<ScreenSource, Tile> _screenTiles = [];
     private readonly Dictionary<FanMode, Tile> _fanTiles = [];
+    private string _dpiText = "";
+    private Action? _showSpeed;
+    private long _lastDeactivated;
+
+    /// <summary>True if this window was in front until a moment ago (a tray click takes focus first).</summary>
+    public bool WasActiveJustNow => ActiveForm == this || Environment.TickCount64 - _lastDeactivated < 500;
+
+    protected override void OnDeactivate(EventArgs e)
+    {
+        _lastDeactivated = Environment.TickCount64;
+        base.OnDeactivate(e);
+    }
+
+    /// <summary>Shows the mouse's DPI level (reported by the mouse when its DPI buttons are pressed).</summary>
+    public void ShowDpi(int level, int value)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        BeginInvoke(() =>
+        {
+            _dpiText = $"DPI {level}/5 (~{value * 100})";
+            _tips.SetToolTip(_mouse, $"Mouse DPI level {level} of 5. The mouse reports {value}, which looks like {value * 100} DPI.");
+            _showSpeed?.Invoke();
+        });
+    }
     private readonly Select _effect = new("Default", "Static", "Breathing", "Rainbow", "Off");
     private readonly SwatchButton _color = new(Theme.Accent);
     private readonly Slider _brightness = new() { Minimum = 5, Maximum = 100 };
@@ -149,7 +173,7 @@ internal sealed class MainForm : Form
         [
             (ScreenSource.Cpu, new Tile(Glyphs.Chip, "CPU"), "CPU temperature, load and clock"),
             (ScreenSource.Gpu, new Tile(Glyphs.Gamepad, "GPU"), "Graphics card temperature, load and clock"),
-            (ScreenSource.Default, new Tile(Glyphs.Thermometer, "Cooler"), "The cooler's own built-in reading"),
+            (ScreenSource.Hottest, new Tile(Glyphs.Thermometer, "Hottest"), "Whichever of CPU and GPU is warmer right now"),
         ];
         var current = Enum.TryParse<ScreenSource>(_settings.CoolerScreen, out var parsed) ? parsed : ScreenSource.Cpu;
         foreach (var (source, tile, tip) in options)
@@ -168,7 +192,7 @@ internal sealed class MainForm : Form
         _screen.Value = TileName(current);
         return [_screen, UiLayout.Row(ContentWidth, options.Select(o => (Control)o.Tile).ToArray())];
 
-        static string TileName(ScreenSource s) => s switch { ScreenSource.Cpu => "CPU", ScreenSource.Gpu => "GPU", _ => "Cooler" };
+        static string TileName(ScreenSource s) => s switch { ScreenSource.Cpu => "CPU", ScreenSource.Gpu => "GPU", _ => "Hottest" };
     }
 
     private Control[] LightingSection()
@@ -246,7 +270,8 @@ internal sealed class MainForm : Form
         }
         catch (System.ComponentModel.Win32Exception ex) { Log.Warn($"Reading mouse settings failed: {ex.Message}"); }
 
-        void ShowSpeed() => _mouse.Detail = $"Speed {speed.Value}/20";
+        void ShowSpeed() => _mouse.Detail = (_dpiText.Length > 0 ? _dpiText + "   " : "") + $"Speed {speed.Value}/20";
+        _showSpeed = ShowSpeed;
         ShowSpeed();
         speed.ValueChanged += (_, _) => ShowSpeed();
         speed.ValueCommitted += (_, _) => Apply(() => WindowsMouse.Speed = speed.Value, $"pointer speed {speed.Value}");
@@ -300,7 +325,8 @@ internal sealed class MainForm : Form
             static string T(float? v) => v is null ? "–" : $"{v.Value.ToString("0", CultureInfo.InvariantCulture)}°C";
             if (s.Elevated)
             {
-                _cooling.Detail = $"CPU {T(s.CpuTemp)}   GPU {T(s.GpuTemp)}";
+                var fan = s.Channels.FirstOrDefault(c => c.Index == 1);
+                _cooling.Detail = $"CPU {T(s.CpuTemp)}   GPU {T(s.GpuTemp)}" + (fan is null ? "" : $"   Fan {fan.Rpm:0} RPM");
                 _cooling.DetailColor = null;
                 var fans = string.Join("\n", s.Fans.Select(f => $"{f.Name}: {f.Rpm:0} RPM"));
                 _tips.SetToolTip(_cooling, $"SSD {T(s.SsdTemp)}\n{fans}");
@@ -322,7 +348,7 @@ internal sealed class MainForm : Form
         {
             if (showing is { } r) { _screen.Detail = $"{r.Temp}°C  ·  {r.Load}%  ·  {r.Mhz} MHz"; _screen.DetailColor = null; }
             else if (source == ScreenSource.Cpu && !elevated) { _screen.Detail = "Needs admin  ·  Enable"; _screen.DetailColor = Theme.Accent; }
-            else { _screen.Detail = source == ScreenSource.Default ? "Cooler's own reading" : "Waiting for cooler…"; _screen.DetailColor = null; }
+            else { _screen.Detail = "Waiting for cooler…"; _screen.DetailColor = null; }
         });
     }
 

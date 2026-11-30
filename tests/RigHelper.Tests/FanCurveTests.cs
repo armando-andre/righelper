@@ -20,7 +20,7 @@ public sealed class FanCurveTests
     public void Emergency_is_full_speed() => Assert.Equal(100, FanCurves.Step(FanCurves.Silent, 40, 30, emergency: true));
 
     [Fact]
-    public void Rises_fast_but_capped_per_step() => Assert.Equal(50, FanCurves.Step(FanCurves.Turbo, 80, 35, false));
+    public void Rises_fast_but_capped_per_step() => Assert.Equal(50, FanCurves.Step(FanCurves.Balanced, 80, 35, false));
 
     [Fact]
     public void Falls_gently() => Assert.Equal(85, FanCurves.Step(FanCurves.Balanced, 40, 90, false));
