@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using RigHelper.Core;
 using RigHelper.Devices;
@@ -9,7 +10,7 @@ using RigHelper.Devices.Sensors;
 namespace RigHelper;
 
 /// <summary>Owns the tray icon, the windows and the background services. Closing a window only hides it.</summary>
-internal sealed class TrayApp : ApplicationContext
+internal sealed partial class TrayApp : ApplicationContext
 {
     private readonly AppSettings _settings;
     private readonly NotifyIcon _tray;
@@ -243,7 +244,7 @@ internal sealed class TrayApp : ApplicationContext
         Directory.CreateDirectory(dir);
         ShowWindow();
         _form.TopMost = true;
-        await Task.Delay(3500);
+        await Task.Delay(7000); // the cooler screen's first frame lands ~3 s after start
         Capture(_form, Path.Combine(dir, "main.png"));
         _form.TopMost = false;
 
@@ -266,11 +267,23 @@ internal sealed class TrayApp : ApplicationContext
 
     private static void Capture(Form form, string path)
     {
-        using var bmp = new Bitmap(form.Width, form.Height);
-        using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(form.Location, Point.Empty, form.Size);
+        // The visible frame (Windows 11 windows have invisible resize borders around it).
+        var r = DwmGetWindowAttribute(form.Handle, DwmwaExtendedFrameBounds, out var b, Marshal.SizeOf<NativeRect>()) == 0
+            ? Rectangle.FromLTRB(b.Left, b.Top, b.Right, b.Bottom)
+            : form.Bounds;
+        using var bmp = new Bitmap(r.Width, r.Height);
+        using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
         bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
         Log.Info($"Screenshot saved: {path}");
     }
+
+    private const int DwmwaExtendedFrameBounds = 9;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("dwmapi.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out NativeRect value, int size);
 
     private bool _disposed;
 

@@ -1,40 +1,116 @@
-# RigHelper
+<p align="center">
+  <img src="docs/icon.png" width="72" alt="">
+</p>
 
-A personal, minimalist control app for one specific PC (Gigabyte motherboard with RGB Fusion 2, iBUYPOWER KM10 keyboard and mouse, AW5D cooler, RTX 5070), in the spirit of G-Helper. It lives in the tray and handles:
+<h1 align="center">RigHelper</h1>
 
-- **Lighting:** KM10 keyboard and mouse, AW5D cooler, and Gigabyte RGB Fusion 2.
-- **Cooling:** sensors, fan curves, and the CPU temperature on the AW5D cooler's screen.
-- **Updates:** keeps a list of installed drivers and firmware and notifies when a newer version exists.
+<p align="center">
+  A tiny, G-Helper-style tray app for a Windows desktop: RGB lighting, fan control, the cooler's screen and driver updates in one place.
+</p>
 
-Rules it follows:
-- No background service, no listening ports, no telemetry.
-- Light: about 0.2 % of one CPU core and ~40 MB of private memory while it sits in the tray.
-- It never installs drivers or flashes firmware by itself.
+<p align="center">
+  <a href="https://github.com/armando-andre/righelper/releases/latest"><img src="https://img.shields.io/github/v/release/armando-andre/righelper" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/armando-andre/righelper" alt="License: AGPL-3.0"></a>
+  <img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10">
+  <img src="https://img.shields.io/badge/Windows-11-0078D4" alt="Windows 11">
+</p>
 
-## Status
-| Area | State |
-|---|---|
-| Updates tracker | ✅ NVIDIA, Windows Update and winget are checked automatically; other makers can be marked as checked |
-| Sensors | ✅ CPU and GPU temperature, load and clock, plus fan RPM. The GPU is read through NVIDIA's NVML; CPU and fans need admin and PawnIO |
-| Lighting: KM10 keyboard and mouse, motherboard (D_LED + LED_C) | ✅ Default / Static / Breathing / Rainbow / Off |
-| AW5D cooler screen | ✅ Shows CPU or GPU temperature, load % and clock, or the cooler's own reading |
-| Fan curves | ✅ Auto (picks Silent/Balanced/Turbo) · Silent · Balanced · Turbo · Custom · BIOS |
-| SSD firmware | ✅ Daily ADATA firmware check in Drivers & Updates, with the user's consent to send the serial number |
+<p align="center">
+  <img src="docs/main.png" width="330" alt="Main window">
+  <img src="docs/updates.png" width="430" alt="Drivers and updates">
+</p>
 
-## Build
-```
-dotnet build RigHelper.slnx
-dotnet test RigHelper.slnx
-```
-Run `src/RigHelper/bin/Debug/net10.0-windows/RigHelper.exe`.
+RigHelper replaces a pile of vendor apps (HYTE Nexus, iBUYPOWER and ADATA tools) with one small window. It sits in the tray using about **0.2 % of one CPU core and ~40 MB of memory**. It runs no background service, opens no network ports and sends no telemetry.
+
+## Features
+
+- **Cooling.** Auto mode picks Silent, Balanced or Turbo from the CPU and GPU load and temperature. You can also pick a mode yourself, draw a custom fan curve, or hand the fans back to the BIOS.
+- **Cooler screen.** Shows the CPU or GPU temperature, load and clock on the AW5D's display, or whichever of the two is hotter.
+- **Lighting.** Static, Breathing, Rainbow, Off, or the device's own effect. The color and brightness apply to the keyboard, mouse and motherboard together.
+- **Drivers and updates.** Lists the installed drivers and firmware and shows a notification when something newer exists. It checks NVIDIA, Windows Update and winget automatically. For other makers it links to their support page, where you can mark a version as checked. It never installs anything by itself.
+
+<p align="center"><img src="docs/fans.png" width="380" alt="Custom fan curve"></p>
+
+## Hardware
+
+RigHelper was built for one specific PC. It talks to these devices directly:
+
+| Device | USB ID | What RigHelper does |
+|---|---|---|
+| iBUYPOWER Chimera **KM10** keyboard | `3402:0305` | Lighting |
+| iBUYPOWER Chimera **KM10** mouse | `3402:0201` | Lighting |
+| iBUYPOWER **AW5D** liquid cooler (Levelplay screen) | `3402:0406` | Live temperature on the screen |
+| Gigabyte **RGB Fusion 2** (ITE IT5701/IT5702) | `048D:5702` | Motherboard lighting |
+| Motherboard fan headers (ITE Super I/O, tested on IT8689E) | – | Fan curves, through LibreHardwareMonitor and PawnIO |
+| NVIDIA GPU | – | Temperature, load and clock, through NVML |
+
+Devices that aren't plugged in are skipped. Other Gigabyte boards with RGB Fusion 2 and an ITE fan chip will probably work. If your hardware is different, the device code lives in `src/RigHelper.Devices`, and each protocol is a single small class.
 
 ## Install
-```
+
+1. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64).
+2. For CPU temperatures and fan control, install [PawnIO](https://github.com/namazso/PawnIO.Setup/releases). It's the signed driver that LibreHardwareMonitor uses. Without it you still get lighting, the GPU readings and updates.
+3. Download `RigHelper-<version>-win-x64.zip` from [Releases](https://github.com/armando-andre/righelper/releases/latest) and extract it.
+4. Open **Terminal (Admin)** in that folder and run:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install.ps1
+   ```
+
+The installer:
+- copies RigHelper to `C:\Program Files\RigHelper`;
+- adds a sign-in task that starts it with admin rights, so fan control works with no UAC prompt at every boot;
+- adds a Start menu shortcut.
+
+To remove it, run `.\uninstall.ps1` the same way. Your settings in `%APPDATA%\RigHelper` are kept.
+
+The exe isn't code-signed, so Windows SmartScreen may warn the first time you run it. Each release lists the file's SHA-256 so you can check it.
+
+## Safety
+
+Fan control is the risky part, so RigHelper is cautious:
+- Fans never go below 30 %.
+- Headers it detects as a pump are never slowed down.
+- If the CPU reaches 90 °C or the GPU reaches 85 °C, every fan goes to 100 %.
+- A fan that reads 0 RPM is handed back to the BIOS.
+- If the CPU temperature disappears, the BIOS takes over again.
+- When RigHelper quits or crashes, every header goes back to BIOS control.
+
+RigHelper never flashes firmware and never installs drivers.
+
+## Privacy
+
+RigHelper only goes online to check for updates:
+- NVIDIA's public driver lookup;
+- Windows Update, which only searches;
+- winget.
+
+The ADATA SSD firmware check is **off by default**, because ADATA's API needs the drive's serial number. To turn it on, set `"adataFirmwareCheck": true` under `"updates"` in `%APPDATA%\RigHelper\settings.json`.
+
+## Build from source
+
+```powershell
+dotnet build RigHelper.slnx
+dotnet test RigHelper.slnx
 dotnet publish src/RigHelper/RigHelper.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
 powershell -ExecutionPolicy Bypass -File tools\install.ps1   # elevated
 ```
-This installs to `C:\Program Files\RigHelper`, adds a logon task that runs it with admin rights (no UAC prompt at sign-in) and a Start menu shortcut. `tools\uninstall.ps1` undoes it. Needs the .NET 10 Desktop Runtime.
 
-## Files
-- Settings: `%APPDATA%\RigHelper\settings.json`
-- Logs: `%LOCALAPPDATA%\RigHelper\logs\` (kept for 14 days)
+How the code is organized:
+
+| Folder | What's in it |
+|---|---|
+| `src/RigHelper` | The tray app and its windows (WinForms, drawn in code) |
+| `src/RigHelper.Core` | Settings and logging |
+| `src/RigHelper.Devices` | USB HID protocols, lighting, the cooler screen, sensors and fan control |
+| `src/RigHelper.Updates` | Driver inventory and update providers |
+| `tools/RigHelper.Probe` | A developer console for poking at devices |
+
+Logs go to `%LOCALAPPDATA%\RigHelper\logs` and are kept for 14 days.
+
+## Credits
+
+The device protocols were learned from [HYTE Nexus](https://github.com/hello-nexus/nexus-service) and [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) and re-implemented here. Sensors come from [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), and USB HID access from [HidSharp](https://www.zer7.com/software/hidsharp). The layout is inspired by [G-Helper](https://github.com/seerge/g-helper). [NOTICE.md](NOTICE.md) has the details.
+
+## License
+
+[AGPL-3.0-or-later](LICENSE). This is an independent project, not affiliated with iBUYPOWER, HYTE, Gigabyte, NVIDIA, ADATA or AMD. All trademarks belong to their owners. It's provided as is, with no warranty: use the fan control at your own risk.
