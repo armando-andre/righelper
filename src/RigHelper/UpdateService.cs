@@ -31,7 +31,7 @@ internal sealed class UpdateService : IDisposable
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"RigHelper/{Application.ProductVersion}");
         _checker = new UpdateChecker(
-            [new NvidiaProvider(_http, settings.Updates), new WindowsUpdateProvider(), new WingetProvider(), new ManualLinksProvider()],
+            [new NvidiaProvider(_http, settings.Updates), new WindowsUpdateProvider(), new WingetProvider(), new ManualLinksProvider(), new AdataFirmwareProvider(_http, settings.Updates)],
             WindowsInventory.Read);
 
         // First tick 2 minutes after start (keeps startup light), then every 30 minutes see if a day has passed.

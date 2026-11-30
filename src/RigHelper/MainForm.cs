@@ -18,6 +18,7 @@ internal sealed class MainForm : Form
     private readonly SectionHeader _screen = new(Glyphs.Monitor, "Cooler Screen");
     private readonly SectionHeader _lighting = new(Glyphs.Palette, "Lighting");
     private readonly SectionHeader _mouse = new(Glyphs.Mouse, "Mouse");
+    private readonly SectionHeader _ssd = new(Glyphs.Save, "SSD");
     private readonly PillButton _updatesButton = new(Glyphs.Download, "Updates");
     private readonly ToolTip _tips = new() { InitialDelay = 300 };
 
@@ -88,7 +89,7 @@ internal sealed class MainForm : Form
             Margin = new Padding(0),
             BackColor = Theme.Background,
         };
-        foreach (var header in new[] { _cooling, _screen, _lighting, _mouse }) header.Width = ContentWidth;
+        foreach (var header in new[] { _cooling, _screen, _lighting, _mouse, _ssd }) header.Width = ContentWidth;
 
         stack.Controls.AddRange(CoolingSection());
         stack.Controls.Add(UiLayout.Gap(10));
@@ -97,7 +98,10 @@ internal sealed class MainForm : Form
         stack.Controls.AddRange(LightingSection());
         stack.Controls.Add(UiLayout.Gap(10));
         stack.Controls.AddRange(MouseSection());
-        stack.Controls.Add(UiLayout.Gap(14));
+        stack.Controls.Add(UiLayout.Gap(6));
+        stack.Controls.Add(_ssd);
+        _tips.SetToolTip(_ssd, "From the SSD's own health log. Firmware updates are checked in Drivers & Updates.");
+        stack.Controls.Add(UiLayout.Gap(10));
         stack.Controls.Add(Footer());
         Controls.Add(stack);
 

@@ -6,6 +6,7 @@ RigHelper talks to the hardware directly. The device protocols were learned from
 |---|---|---|
 | iBUYPOWER Chimera KM10 keyboard and mouse lighting (3402:0305, 3402:0201) | [HYTE Nexus service](https://github.com/hello-nexus/nexus-service): `IbpPeripheralProtocol.cs` | AGPL-3.0 |
 | iBUYPOWER AW5D cooler screen, Levelplay variant (3402:0406) | [HYTE Nexus service](https://github.com/hello-nexus/nexus-service): `Aw5Protocol.cs`, `Aw5Hub.cs` | AGPL-3.0 |
+| ADATA SSD firmware check (`webapi2.adata.com/ssd_api/ssdFwUpdate`) | ADATA SSD Toolbox 6.2.3, decompiled for interoperability: `SSDToolBox.Api.FwVersionRequest`, `SSDUtils.CheckFwUpdate` | proprietary (only the request format is used; no code copied) |
 | Gigabyte RGB Fusion 2 USB, ITE IT5701/IT5702 (048D:5702) | [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) (Nexus fork `openrgb-headless`): `GigabyteRGBFusion2USBController` | GPL-2.0-only |
 
 Libraries:

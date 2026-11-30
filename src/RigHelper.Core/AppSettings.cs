@@ -70,6 +70,12 @@ public sealed class UpdateSettings
 
     /// <summary>Items the user doesn't want tracked (shown dimmed as "Ignored", never notified).</summary>
     public List<string> Ignored { get; set; } = [];
+
+    /// <summary>
+    /// User consent (2026-11-30): send the ADATA SSD's serial number and firmware version to ADATA's firmware-check
+    /// service (the same request ADATA's SSD Toolbox makes). Off unless the user agreed.
+    /// </summary>
+    public bool AdataFirmwareCheck { get; set; }
 }
 
 public sealed class ConfirmedVersion

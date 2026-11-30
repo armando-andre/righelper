@@ -98,7 +98,10 @@ public static class WindowsInventory
         {
             var name = (disk["FriendlyName"] as string ?? "Disk").Trim();
             components.Add(new($"ssd:{name}", ComponentKind.Storage, $"{name} firmware", name.Split(' ')[0],
-                (disk["FirmwareVersion"] as string ?? "?").Trim(), null, []));
+                (disk["FirmwareVersion"] as string ?? "?").Trim(), null, [])
+            {
+                Serial = (disk["SerialNumber"] as string)?.Trim(),
+            });
         }
 
         // USB peripherals: firmware revision from the REV_xxxx hardware id.

@@ -9,9 +9,9 @@ switch (command)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("RigHelper/0.1");
-        var settings = new UpdateSettings();
+        var settings = new UpdateSettings { AdataFirmwareCheck = args.Contains("--adata") };
         var checker = new UpdateChecker(
-            [new NvidiaProvider(http, settings), new WindowsUpdateProvider(), new WingetProvider(), new ManualLinksProvider()],
+            [new NvidiaProvider(http, settings), new WindowsUpdateProvider(), new WingetProvider(), new ManualLinksProvider(), new AdataFirmwareProvider(http, settings)],
             WindowsInventory.Read);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var report = await checker.CheckAsync();

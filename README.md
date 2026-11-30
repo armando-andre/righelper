@@ -19,7 +19,8 @@ Rules it follows:
 | Mouse (Windows pointer speed and precision) | ✅ |
 | Lighting: KM10 keyboard and mouse, motherboard (D_LED + LED_C) | ✅ Default / Static / Breathing / Rainbow / Off |
 | AW5D cooler screen | ✅ Shows CPU or GPU temperature, load % and clock, or the cooler's own reading |
-| Fan curves | ⏳ next |
+| Fan curves | ✅ Auto (picks Silent/Balanced/Turbo) · Silent · Balanced · Turbo · Custom · BIOS |
+| SSD | ✅ Health line (life, temperature, data written) and daily ADATA firmware check, with the user's consent to send the serial number |
 | KM10 DPI / polling rate | ❌ protocol unknown (Nexus doesn't support it either) |
 
 ## Build

@@ -12,7 +12,11 @@ public sealed record InstalledComponent(
     string Vendor,
     string Version,
     DateOnly? Date,
-    IReadOnlyList<string> HardwareIds);
+    IReadOnlyList<string> HardwareIds)
+{
+    /// <summary>Device serial number (only for providers the user allowed to send it). Never logged or shown.</summary>
+    public string? Serial { get; init; }
+}
 
 public sealed record SystemInventory(
     IReadOnlyList<InstalledComponent> Components,

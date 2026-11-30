@@ -90,3 +90,26 @@ public sealed class UpdateParsingTests
     public void Windows_update_version_from_title(string title, string? expected) =>
         Assert.Equal(expected, WindowsUpdateProvider.VersionFromTitle(title));
 }
+
+public sealed class AdataReplyTests
+{
+    [Fact]
+    public void Newer_firmware_with_adata_link()
+    {
+        var a = AdataFirmwareProvider.Parse("Y!Y002!https://www.adata.com/upload/fw/LEGEND860_X0812F.zip");
+        Assert.Equal(AdataFirmwareProvider.AdataAnswerKind.Newer, a.Kind);
+        Assert.Equal("LEGEND860_X0812F.zip", a.FileName);
+    }
+
+    [Theory]
+    [InlineData("N!F001!")]
+    [InlineData("N!M002!")]
+    public void Already_latest(string reply) => Assert.Equal(AdataFirmwareProvider.AdataAnswerKind.Latest, AdataFirmwareProvider.Parse(reply).Kind);
+
+    [Theory]
+    [InlineData("N!S001!")]                                     // token error
+    [InlineData("<html>oops</html>")]                           // garbage
+    [InlineData("Y!Y002!https://evil.example.com/fw.zip")]      // not an ADATA host
+    [InlineData("Y!Y002!http://www.adata.com/fw.zip")]          // not https
+    public void Errors_and_untrusted_links(string reply) => Assert.Equal(AdataFirmwareProvider.AdataAnswerKind.Error, AdataFirmwareProvider.Parse(reply).Kind);
+}
