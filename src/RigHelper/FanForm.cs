@@ -21,6 +21,9 @@ internal sealed class FanForm : Form
     /// <summary>Raised when the user presses Apply (settings already updated).</summary>
     public event EventHandler? Applied;
 
+    /// <summary>Raised when the user hands the fans back to the BIOS.</summary>
+    public event EventHandler? BiosRequested;
+
     public FanForm(AppSettings settings)
     {
         _settings = settings;
@@ -47,9 +50,10 @@ internal sealed class FanForm : Form
             _editor.Points = preset.SelectedItem switch { "Silent" => FanCurves.Silent, "Turbo" => FanCurves.Turbo, "Balanced" => FanCurves.Balanced, _ => _editor.Points };
         };
         var apply = new PillButton(Glyphs.Check, "Apply", ButtonStyle.Primary);
-        var close = new PillButton("", "Close");
+        var bios = new PillButton(Glyphs.Board, "BIOS control");
+        _tips.SetToolTip(bios, "Hand all fans back to the motherboard's own (BIOS) control");
         apply.Click += (_, _) => Apply();
-        close.Click += (_, _) => Hide();
+        bios.Click += (_, _) => { BiosRequested?.Invoke(this, EventArgs.Empty); Hide(); };
 
         var stack = new FlowLayoutPanel
         {
@@ -61,7 +65,7 @@ internal sealed class FanForm : Form
         stack.Controls.Add(_headersTitle);
         stack.Controls.Add(_rows);
         stack.Controls.Add(UiLayout.Gap(10));
-        stack.Controls.Add(UiLayout.Row(ContentWidth, preset, close, apply));
+        stack.Controls.Add(UiLayout.Row(ContentWidth, preset, bios, apply));
         Controls.Add(stack);
         _tips.SetToolTip(_headersTitle, "Pump: never slowed down by RigHelper (stays on BIOS control).");
     }

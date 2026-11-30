@@ -48,7 +48,8 @@ internal sealed class TrayApp : ApplicationContext
         _dpi.DpiChanged += (level, value) => _form.ShowDpi(level, value);
         _fans.Problem += msg => _form.BeginInvoke(() => _tray?.ShowBalloonTip(10_000, "Fan handed back to BIOS", msg, ToolTipIcon.Warning));
         _form.SetFanControlAvailable(Environment.IsPrivilegedProcess);
-        _form.FanModeChanged += mode => { ReconfigureFans(); SaveSettings(); };
+        _form.FanModeChanged += mode => { ReconfigureFans(); SaveSettings(); if (mode == FanMode.Auto) _form.ShowAutoProfile(_fans.AutoCurrent); };
+        _fans.AutoProfileChanged += profile => _form.ShowAutoProfile(profile);
         _form.OpenFansRequested += (_, _) => ShowFans();
         Program.EmergencyRestore = () => _sensors.RestoreAllFans();
         _form.FormClosing += OnFormClosing;
@@ -157,6 +158,7 @@ internal sealed class TrayApp : ApplicationContext
         {
             _fanForm = new FanForm(_settings);
             _fanForm.Applied += (_, _) => { _form.SelectFanMode(FanMode.Custom); ReconfigureFans(); SaveSettings(); };
+            _fanForm.BiosRequested += (_, _) => _form.SelectFanMode(FanMode.Bios);
         }
         _fanForm.Show();
         _fanForm.Activate();

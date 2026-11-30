@@ -126,7 +126,7 @@ internal sealed class MainForm : Form
     {
         (FanMode Mode, Tile Tile, string Tip)[] options =
         [
-            (FanMode.Auto, new Tile(Icons.Fan, "Auto"), "BIOS controls the fans (RigHelper doesn't touch them)"),
+            (FanMode.Auto, new Tile(Icons.Fan, "Auto"), "Picks Silent, Balanced or Turbo by itself (Turbo only when the CPU or GPU gets hot)"),
             (FanMode.Silent, new Tile(Glyphs.Leaf, "Silent"), "Quiet: fans speed up only when it gets warm"),
             (FanMode.Balanced, new Tile(Glyphs.GaugeMid, "Balanced"), "Balanced noise and cooling"),
             (FanMode.Turbo, new Tile(Glyphs.Flame, "Turbo"), "Maximum cooling"),
@@ -144,7 +144,7 @@ internal sealed class MainForm : Form
                 SelectFanMode(mode);
             };
         }
-        _cooling.Value = current.ToString();
+        _cooling.Value = ModeLabel(current, FanMode.Balanced);
         return [_cooling, UiLayout.Row(ContentWidth, options.Select(o => (Control)o.Tile).ToArray())];
     }
 
@@ -153,8 +153,22 @@ internal sealed class MainForm : Form
     {
         foreach (var (k, t) in _fanTiles) t.Selected = k == mode;
         _settings.Fans.Mode = mode.ToString();
-        _cooling.Value = mode == FanMode.Auto ? "Auto (BIOS)" : mode.ToString();
+        _cooling.Value = ModeLabel(mode, FanMode.Balanced);
         FanModeChanged?.Invoke(mode);
+    }
+
+    private static string ModeLabel(FanMode mode, FanMode autoProfile) => mode switch
+    {
+        FanMode.Auto => $"Auto · {autoProfile}",
+        FanMode.Bios => "BIOS",
+        _ => mode.ToString(),
+    };
+
+    /// <summary>Auto switched profile (called from the sensor thread).</summary>
+    public void ShowAutoProfile(FanMode profile)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        BeginInvoke(() => { if (_settings.Fans.Mode == nameof(FanMode.Auto)) _cooling.Value = ModeLabel(FanMode.Auto, profile); });
     }
 
     /// <summary>Fan control needs admin rights; without them the tiles are disabled.</summary>

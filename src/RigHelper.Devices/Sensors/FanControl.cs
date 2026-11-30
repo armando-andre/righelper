@@ -2,7 +2,8 @@ using RigHelper.Core;
 
 namespace RigHelper.Devices.Sensors;
 
-public enum FanMode { Auto, Silent, Balanced, Turbo, Custom }
+/// <summary>Bios = RigHelper doesn't touch the fans. Auto = RigHelper picks Silent/Balanced/Turbo from load and temperature.</summary>
+public enum FanMode { Bios, Auto, Silent, Balanced, Turbo, Custom }
 public enum FanRole { Fan, Pump }
 public enum TempSource { Cpu, CpuGpu }
 
@@ -57,6 +58,41 @@ public static class FanCurves
 }
 
 /// <summary>
+/// Picks Silent, Balanced or Turbo for Auto mode. Turbo only when something is actually hot; Silent only when
+/// the PC is nearly idle and cool. Switches up after 8 s and down after 45 s, so it doesn't flip back and forth.
+/// </summary>
+public sealed class AutoProfile
+{
+    public const int UpAfterMs = 8_000, DownAfterMs = 45_000;
+
+    private FanMode _pending = FanMode.Balanced;
+    private long _pendingSince;
+
+    public FanMode Current { get; private set; } = FanMode.Balanced;
+
+    public static FanMode Desired(float cpuLoad, float gpuLoad, float cpuTemp, float gpuTemp)
+    {
+        if (cpuTemp >= 78 || gpuTemp >= 72) return FanMode.Turbo;
+        if (cpuLoad < 25 && gpuLoad < 30 && cpuTemp < 60 && gpuTemp < 55) return FanMode.Silent;
+        return FanMode.Balanced;
+    }
+
+    /// <summary>Feeds one reading; returns true when <see cref="Current"/> changed.</summary>
+    public bool Update(float cpuLoad, float gpuLoad, float cpuTemp, float gpuTemp, long nowMs)
+    {
+        var want = Desired(cpuLoad, gpuLoad, cpuTemp, gpuTemp);
+        if (want == Current) { _pending = want; return false; }
+        if (want != _pending) { _pending = want; _pendingSince = nowMs; }
+        var wait = Rank(want) > Rank(Current) ? UpAfterMs : DownAfterMs;
+        if (nowMs - _pendingSince < wait) return false;
+        Current = want;
+        return true;
+    }
+
+    private static int Rank(FanMode m) => m switch { FanMode.Silent => 0, FanMode.Turbo => 2, _ => 1 };
+}
+
+/// <summary>
 /// Applies the selected fan mode on every sensor update. Safety: pumps are never touched; a missing CPU
 /// reading or a stalled fan hands that header back to the BIOS; hot CPU/GPU forces 100 %; Auto and exit
 /// restore BIOS control for every header.
@@ -75,6 +111,13 @@ public sealed class FanControlService
     private int[] _custom;
     private IReadOnlyList<FanChannelConfig> _channels;
     private bool _biosHasControl = true;
+    private readonly AutoProfile _auto = new();
+
+    /// <summary>The profile Auto mode is using right now.</summary>
+    public FanMode AutoCurrent => _auto.Current;
+
+    /// <summary>Raised when Auto switches profile (background thread).</summary>
+    public event Action<FanMode>? AutoProfileChanged;
 
     public FanControlService(SensorHub hub, FanMode mode, int[] custom, IReadOnlyList<FanChannelConfig> channels)
     {
@@ -100,7 +143,7 @@ public sealed class FanControlService
             _disabled.Clear();
             _stalls.Clear();
             foreach (var pump in channels.Where(c => c.Role == FanRole.Pump)) Release(pump.Index);
-            if (mode == FanMode.Auto) ReleaseAll();
+            if (mode == FanMode.Bios) ReleaseAll();
         }
         Log.Info($"Fan mode: {mode}");
     }
@@ -109,7 +152,7 @@ public sealed class FanControlService
     {
         lock (_gate)
         {
-            if (_mode == FanMode.Auto || !s.Elevated) return;
+            if (_mode == FanMode.Bios || !s.Elevated) return;
             if (s.CpuTemp is not { } cpu)
             {
                 if (!_biosHasControl) { Log.Warn("No CPU temperature: fans back to BIOS"); ReleaseAll(); }
@@ -117,7 +160,12 @@ public sealed class FanControlService
             }
             var gpu = s.GpuTemp ?? 0;
             var emergency = cpu >= FanCurves.CpuEmergencyC || gpu >= FanCurves.GpuEmergencyC;
-            var curve = FanCurves.For(_mode, _custom);
+            if (_mode == FanMode.Auto && _auto.Update(s.CpuLoad ?? 0, s.GpuLoad ?? 0, cpu, gpu, Environment.TickCount64))
+            {
+                Log.Info($"Auto fan profile: {_auto.Current} (CPU {cpu:0}°C {s.CpuLoad ?? 0:0}%, GPU {gpu:0}°C {s.GpuLoad ?? 0:0}%)");
+                AutoProfileChanged?.Invoke(_auto.Current);
+            }
+            var curve = FanCurves.For(_mode == FanMode.Auto ? _auto.Current : _mode, _custom);
 
             foreach (var reading in s.Channels)
             {

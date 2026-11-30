@@ -24,7 +24,7 @@ public sealed class AppSettings
 
 public sealed class FanSettings
 {
-    /// <summary>"Auto" (BIOS controls the fans), "Silent", "Balanced", "Turbo" or "Custom".</summary>
+    /// <summary>"Auto" (RigHelper picks Silent/Balanced/Turbo), "Silent", "Balanced", "Turbo", "Custom" or "Bios" (hands off).</summary>
     public string Mode { get; set; } = "Auto";
 
     /// <summary>Custom curve: duty % at 30, 40 … 100 °C (8 points).</summary>
