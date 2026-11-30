@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\RigHelper.Core\RigHelper.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationVisualStyles>true</ApplicationVisualStyles>
+    <ApplicationDefaultFont>Segoe UI, 9pt</ApplicationDefaultFont>
+    <AssemblyName>RigHelper</AssemblyName>
+    <RootNamespace>RigHelper</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\RigHelper.Core\RigHelper.Core.csproj" />
+    <ProjectReference Include="..\RigHelper.Devices\RigHelper.Devices.csproj" />
+    <ProjectReference Include="..\RigHelper.Updates\RigHelper.Updates.csproj" />
+  </ItemGroup>
+</Project>

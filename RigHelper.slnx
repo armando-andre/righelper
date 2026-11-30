@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RigHelper/RigHelper.csproj" />
+    <Project Path="src/RigHelper.Core/RigHelper.Core.csproj" />
+    <Project Path="src/RigHelper.Devices/RigHelper.Devices.csproj" />
+    <Project Path="src/RigHelper.Updates/RigHelper.Updates.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RigHelper.Tests/RigHelper.Tests.csproj" />
+  </Folder>
+</Solution>
