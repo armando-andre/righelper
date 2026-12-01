@@ -89,6 +89,37 @@ switch (command)
         Console.WriteLine(raw is null ? "no reply" : $"info: {RigHelper.Devices.Protocols.Fusion2Protocol.ParseInfo(raw)}  raw: {Convert.ToHexString(raw[..16])}");
         break;
     }
+    case "fusion-zone-test":
+    {
+        // Visual test: which lights follow which Fusion 2 register. Holds each step, then restores static white.
+        // Nothing is saved to the chip's flash.
+        var hold = args.Length > 1 ? int.Parse(args[1]) : 8;
+        using var port = new RigHelper.Devices.Hid.HidPort("probe fusion", 0x048D, 0x5702, 64, 0xFF89);
+        static byte[] Zone(byte reg, uint mask, RigHelper.Devices.Rgb c)
+        {
+            var p = RigHelper.Devices.Protocols.Fusion2Protocol.EffectAll(RigHelper.Devices.Protocols.FusionEffect.Static, c, 255);
+            p[1] = reg;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(2), mask);
+            return p;
+        }
+        var apply = RigHelper.Devices.Protocols.Fusion2Protocol.ApplyAll();
+        var purple = new RigHelper.Devices.Rgb(160, 0, 255);
+        var steps = new (string Label, byte[][] Packets)[]
+        {
+            ("1 RED    = what RigHelper normally sends (register 0x20, all zones)", [Zone(0x20, 0xFF, new(255, 0, 0)), apply]),
+            ("2 GREEN  = ARGB header D_LED1 only (register 0x25)", [Zone(0x25, 1u << 5, new(0, 255, 0)), apply]),
+            ("3 BLUE   = ARGB header D_LED2 only (register 0x26)", [Zone(0x26, 1u << 6, new(0, 0, 255)), apply]),
+            ("4 PURPLE = onboard zones (registers 0x20-0x24, 0x27)", [Zone(0x20, 0x01, purple), Zone(0x21, 0x02, purple), Zone(0x22, 0x04, purple), Zone(0x23, 0x08, purple), Zone(0x24, 0x10, purple), Zone(0x27, 0x80, purple), apply]),
+        };
+        Console.WriteLine($"open: {port.TryOpen()}");
+        foreach (var (label, packets) in steps)
+        {
+            Console.WriteLine($"{DateTime.Now:HH:mm:ss} step {label}: {(port.SetFeatures(packets, gapMs: 5) ? "sent" : "FAILED")}");
+            Thread.Sleep(hold * 1000);
+        }
+        Console.WriteLine($"{DateTime.Now:HH:mm:ss} restore white: {port.SetFeatures([Zone(0x20, 0xFF, new(255, 255, 255)), apply], gapMs: 5)}");
+        break;
+    }
     case "screen-test":
     {
         // Shows 42 C / 12 % / 4321 MHz for ~10 s, then stops (the cooler returns to its own reading).
