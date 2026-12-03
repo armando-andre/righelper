@@ -1,12 +1,12 @@
 # RigHelper
 
-A small tray app I wrote for my own PC. It replaced the vendor apps that came with it.
+A small tray for my own PC. It replaced the vendor apps that came with it.
 
 <img src="docs/main.png" width="300" alt="">
 
 It controls the lighting on my keyboard, mouse and motherboard, runs the fan curves, shows the CPU temperature on the cooler's screen, and tells me when a driver is out of date. It can also run [WinUtil](https://github.com/ChrisTitusTech/winutil) with the settings I use.
 
-It's written for my hardware (iBUYPOWER KM10 keyboard and mouse, AW5D cooler, Gigabyte board with RGB Fusion 2, NVIDIA GPU), so it probably won't do much on yours, but feel free to take whatever is useful.
+Written for my hardware (iBUYPOWER KM10 keyboard and mouse, AW5D cooler, Gigabyte board with RGB Fusion 2, NVIDIA GPU), so it probably won't do much for others (unless you use a coding agent to personalize it), but feel free to take whatever is useful.
 
     dotnet build RigHelper.slnx
 
