@@ -1,6 +1,6 @@
 # RigHelper
 
-A small tray for my own PC. It replaced the vendor apps that came with it.
+A small tray for my PC. It replaced the vendor apps that came with it.
 
 <img src="docs/main.png" width="300" alt="">
 
