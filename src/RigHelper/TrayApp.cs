@@ -360,6 +360,9 @@ internal sealed partial class TrayApp : ApplicationContext
         while (!_updatesForm.AppsReady) await Task.Delay(250);
         await Task.Delay(400);
         Capture(_updatesForm, Path.Combine(dir, "apps.png"));
+        _updatesForm.ShowDrivers(); // the window must keep its size when switching back
+        await Task.Delay(400);
+        Capture(_updatesForm, Path.Combine(dir, "drivers-again.png"));
         _updatesForm.TopMost = false;
         _updatesForm.Hide();
 

@@ -60,11 +60,28 @@ internal sealed class UpdatesForm : Form
 
         _tabs.Width = ListWidth;
         _tabs.Margin = new Padding(0, 0, 0, 8);
+        // Both pages share one fixed-size area, so switching tabs never resizes the window. (Shown in an auto-sized
+        // stack, both were visible for a moment while switching; the window grew to fit both and didn't shrink back.)
+        var driversSize = drivers.GetPreferredSize(Size.Empty);
+        var appsSize = _apps.GetPreferredSize(Size.Empty);
+        var pages = new Panel
+        {
+            Size = new Size(Math.Max(driversSize.Width, appsSize.Width), Math.Max(driversSize.Height, appsSize.Height)),
+            Margin = new Padding(0), BackColor = Theme.Background,
+        };
+        drivers.Location = _apps.Location = Point.Empty;
+        pages.Controls.Add(drivers);
+        pages.Controls.Add(_apps);
+
         _tabs.SelectedIndexChanged += (_, _) =>
         {
-            drivers.Visible = _tabs.SelectedIndex == 0;
-            _apps.Visible = _tabs.SelectedIndex == 1;
-            if (_apps.Visible) _apps.Activate();
+            var showApps = _tabs.SelectedIndex == 1;
+            pages.SuspendLayout();
+            // Hide the old page before showing the new one.
+            (showApps ? (Control)drivers : _apps).Visible = false;
+            (showApps ? (Control)_apps : drivers).Visible = true;
+            pages.ResumeLayout();
+            if (showApps) _apps.Activate();
         };
 
         var stack = new FlowLayoutPanel
@@ -72,8 +89,7 @@ internal sealed class UpdatesForm : Form
             FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Padding = new Padding(14, 8, 8, 12), BackColor = Theme.Background,
         };
         stack.Controls.Add(_tabs);
-        stack.Controls.Add(drivers);
-        stack.Controls.Add(_apps);
+        stack.Controls.Add(pages);
         Controls.Add(stack);
 
         Theme.DarkScrollbars(_list);
@@ -89,6 +105,8 @@ internal sealed class UpdatesForm : Form
 
     /// <summary>Opens on the Apps tab instead of Drivers.</summary>
     public void ShowApps() => _tabs.SelectedIndex = 1;
+
+    public void ShowDrivers() => _tabs.SelectedIndex = 0;
 
     public bool AppsReady => _apps.Ready;
 
