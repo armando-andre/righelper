@@ -14,6 +14,8 @@ Libraries:
 - [HidSharp](https://www.zer7.com/software/hidsharp) (Apache-2.0), used for USB HID.
 - NVIDIA Management Library (`nvml.dll`, installed with the NVIDIA driver), called at runtime for the GPU temperature, load and clock. Nothing from it is shipped with RigHelper.
 
+Optimize and the Apps tab run [WinUtil](https://github.com/ChrisTitusTech/winutil) by Chris Titus Tech (MIT), downloaded at run time from its latest release. Nothing from it is shipped with RigHelper.
+
 RigHelper itself is licensed under the [GNU AGPL-3.0-or-later](LICENSE).
 
 The icons come from the Segoe Fluent Icons font that ships with Windows 11.

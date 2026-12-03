@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <Authors>Armando</Authors>
     <Product>RigHelper</Product>
     <Copyright>Copyright (C) 2026 Armando. Licensed under AGPL-3.0-or-later.</Copyright>

@@ -12,7 +12,7 @@ internal static class Glyphs
     public const string Check = "", Warning = "", Info = "", Open = "";
     public const string ArrowUp = "", Shield = "", ChevronDown = "", Close = "";
     public const string Wifi = "", Bluetooth = "", Speaker = "", Save = "", Apps = "";
-    public const string Pulse = "", Clock = "", Sync = "";
+    public const string Pulse = "", Clock = "", Sync = "", Bolt = "\uE945";
 
     private static readonly Dictionary<float, Font> Cache = [];
 

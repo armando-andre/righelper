@@ -18,6 +18,7 @@ internal sealed class MainForm : Form
     private readonly SectionHeader _screen = new(Glyphs.Monitor, "Cooler Screen");
     private readonly SectionHeader _lighting = new(Glyphs.Palette, "Lighting");
     private readonly PillButton _updatesButton = new(Glyphs.Download, "Updates");
+    private readonly PillButton _optimizeButton = new(Glyphs.Bolt, "Optimize");
     private readonly ToolTip _tips = new() { InitialDelay = 300 };
 
     private readonly Dictionary<ScreenSource, Tile> _screenTiles = [];
@@ -47,6 +48,7 @@ internal sealed class MainForm : Form
     }
 
     public event EventHandler? OpenUpdatesRequested;
+    public event EventHandler? OptimizeRequested;
     public event Action<LightingState>? LightingChanged;
     public event Action<ScreenSource>? ScreenSourceChanged;
     public event Action<FanMode>? FanModeChanged;
@@ -278,12 +280,16 @@ internal sealed class MainForm : Form
         };
         var quit = new PillButton(Glyphs.Power, "Quit");
         _updatesButton.Click += (_, _) => OpenUpdatesRequested?.Invoke(this, EventArgs.Empty);
+        _optimizeButton.Click += (_, _) => OptimizeRequested?.Invoke(this, EventArgs.Empty);
         quit.Click += (_, _) => QuitRequested?.Invoke(this, EventArgs.Empty);
+        _tips.SetToolTip(_optimizeButton, "Debloat and tune Windows with the latest WinUtil (asks first)");
+        _tips.SetToolTip(_updatesButton, "Drivers and apps");
 
-        var row = UiLayout.Row(ContentWidth, version, _updatesButton, quit);
-        row.ColumnStyles[0].Width = 40;
+        var row = UiLayout.Row(ContentWidth, version, _optimizeButton, _updatesButton, quit);
+        row.ColumnStyles[0].Width = 16;
         row.ColumnStyles[1].Width = 30;
         row.ColumnStyles[2].Width = 30;
+        row.ColumnStyles[3].Width = 24;
 
         // "Run at startup" only makes sense for the installed copy (it toggles the scheduled task).
         if (!Startup.IsInstalledCopy || !Startup.TaskExists()) return row;
@@ -334,6 +340,14 @@ internal sealed class MainForm : Form
             else if (source == ScreenSource.Cpu && !elevated) { _screen.Detail = "Needs admin  ·  Enable"; _screen.DetailColor = Theme.Accent; }
             else { _screen.Detail = "Waiting for cooler…"; _screen.DetailColor = null; }
         });
+    }
+
+    /// <summary>While WinUtil runs the button shows it and can't start a second run.</summary>
+    public void SetOptimizeBusy(string? status)
+    {
+        _optimizeButton.Text = status ?? "Optimize";
+        _optimizeButton.Enabled = status is null;
+        _optimizeButton.Invalidate();
     }
 
     private void OnUpdatesChanged()

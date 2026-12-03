@@ -6,6 +6,7 @@ using RigHelper.Core;
 using RigHelper.Devices;
 using RigHelper.Devices.Lighting;
 using RigHelper.Devices.Sensors;
+using RigHelper.Updates.WinUtil;
 
 namespace RigHelper;
 
@@ -24,6 +25,7 @@ internal sealed partial class TrayApp : ApplicationContext
     private readonly EventWaitHandle? _showSignal, _quitSignal;
     private readonly RegisteredWaitHandle? _showWait, _quitWait;
     private UpdatesForm? _updatesForm;
+    private bool _optimizing;
 
     public TrayApp(AppSettings settings, string? screenshotDir)
     {
@@ -53,6 +55,7 @@ internal sealed partial class TrayApp : ApplicationContext
         Program.EmergencyRestore = () => _sensors.RestoreAllFans();
         _form.FormClosing += OnFormClosing;
         _form.OpenUpdatesRequested += (_, _) => ShowUpdates();
+        _form.OptimizeRequested += async (_, _) => await OptimizeAsync();
         _form.QuitRequested += (_, _) => Exit();
         _form.ElevateRequested += (_, _) => RestartElevated();
         _sensors.Updated += snapshot =>
@@ -65,7 +68,8 @@ internal sealed partial class TrayApp : ApplicationContext
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open RigHelper", null, (_, _) => ShowWindow());
-        menu.Items.Add("Drivers && updates", null, (_, _) => ShowUpdates());
+        menu.Items.Add("Drivers && apps", null, (_, _) => ShowUpdates());
+        menu.Items.Add("Optimize Windows…", null, async (_, _) => await OptimizeAsync());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => Exit());
         Theme.Apply(menu);
@@ -210,6 +214,103 @@ internal sealed partial class TrayApp : ApplicationContext
         _updatesForm.Activate();
     }
 
+    // ---------------------------------------------------------------- Optimize (WinUtil)
+
+    /// <summary>
+    /// Downloads the latest WinUtil, shows what the Optimize profile will do and, if confirmed, runs it in an admin
+    /// console: WinUtil's headless run, its Recommended Windows Update profile, then the toggles to switch off.
+    /// </summary>
+    private async Task OptimizeAsync()
+    {
+        if (_optimizing) return;
+        _optimizing = true;
+        _form.SetOptimizeBusy("Loading…");
+        try
+        {
+            WinUtilDownload winutil;
+            try { winutil = await WinUtilScript.GetAsync(_updates.Http, TimeSpan.Zero); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or FormatException or System.Text.Json.JsonException)
+            {
+                Log.Warn($"Optimize: WinUtil download failed: {ex.Message}");
+                ShowDialog(new TaskDialogPage
+                {
+                    Caption = "RigHelper", Icon = TaskDialogIcon.Error, Heading = "Couldn't get WinUtil",
+                    Text = $"{WinUtilScript.Url}\n{ex.Message}",
+                });
+                return;
+            }
+
+            var plan = OptimizeProfile.Build(winutil.Catalog, OptimizeProfile.NotNeededHere());
+            var choice = ConfirmOptimize(plan);
+            if (choice == OptimizeChoice.Cancel) return;
+
+            Process? p;
+            try
+            {
+                p = WinUtilRunner.Start(choice == OptimizeChoice.Preview ? "Optimize preview" : "Optimize", winutil.Text, plan.Selections,
+                    plan.TogglesOn.Select(t => t.Key).ToList(), plan.TogglesOff.Select(t => t.Key).ToList(), updatesRecommended: true, checkOnly: choice == OptimizeChoice.Preview);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Error("Optimize: could not start WinUtil", ex);
+                _tray.ShowBalloonTip(10_000, "Optimize didn't start", ex.Message, ToolTipIcon.Error);
+                return;
+            }
+            if (p is null) return;
+
+            _form.SetOptimizeBusy(choice == OptimizeChoice.Preview ? "Previewing…" : "Optimizing…");
+            using (p)
+            {
+                await p.WaitForExitAsync();
+                var code = p.ExitCode;
+                Log.Info($"Optimize {(choice == OptimizeChoice.Preview ? "preview " : "")}finished with exit code {code}");
+                if (choice == OptimizeChoice.Run)
+                    _tray.ShowBalloonTip(10_000, code == 0 ? "Optimize finished" : "Optimize finished with problems",
+                        code == 0 ? "Restart Windows to finish applying everything." : $"See the log in {AppPaths.LogDir}", code == 0 ? ToolTipIcon.Info : ToolTipIcon.Warning);
+            }
+        }
+        finally
+        {
+            _optimizing = false;
+            _form.SetOptimizeBusy(null);
+        }
+    }
+
+    private enum OptimizeChoice { Cancel, Run, Preview }
+
+    private OptimizeChoice ConfirmOptimize(OptimizePlan plan)
+    {
+        static string List(IEnumerable<WinUtilEntry> items) => string.Join("\n", items.Select(i => $"  • {i.Name}"));
+        var details = $"Tweaks:\n{List(plan.Tweaks)}\n\nSwitch on:\n{List(plan.TogglesOn)}\n\nSwitch off:\n{List(plan.TogglesOff)}\n\n" +
+                      $"Remove these Microsoft apps if present:\n{List(plan.AppxRemove)}\n\nWindows Update: Recommended profile";
+        if (plan.NotNeeded.Count > 0) details += "\n\nSkipped this time: " + string.Join("; ", plan.NotNeeded.Select(n => $"{n.Tweak.Name} ({n.Reason})"));
+        if (plan.Missing.Count > 0) details += $"\n\nNot in this WinUtil version (skipped): {string.Join(", ", plan.Missing)}";
+
+        var run = new TaskDialogButton("Optimize");
+        var preview = new TaskDialogButton("Preview");
+        var cancel = TaskDialogButton.Cancel;
+        var page = new TaskDialogPage
+        {
+            Caption = "RigHelper — Optimize",
+            Icon = TaskDialogIcon.ShieldBlueBar,
+            Heading = $"Optimize Windows with WinUtil {plan.WinUtilVersion}?",
+            Text = $"Makes a restore point, then applies {plan.Tweaks.Count - 1} tweaks, sets {plan.TogglesOn.Count + plan.TogglesOff.Count} " +
+                   $"toggles, removes leftover Microsoft apps and sets Windows Update to Recommended.\n\n" +
+                   "It runs in an admin console you can watch. Explorer restarts once, and Disk Cleanup can take several minutes. " +
+                   "Run it again after big Windows updates, which bring some of this back.",
+            Expander = new TaskDialogExpander(details) { CollapsedButtonText = "Show everything it changes", ExpandedButtonText = "Hide details" },
+            Footnote = new TaskDialogFootnote("Preview shows the plan and the current settings without changing anything."),
+            Buttons = { run, preview, cancel },
+            DefaultButton = cancel,
+        };
+        var result = ShowDialog(page);
+        return result == run ? OptimizeChoice.Run : result == preview ? OptimizeChoice.Preview : OptimizeChoice.Cancel;
+    }
+
+    /// <summary>Over the main window when it's open; centered on screen when RigHelper is only in the tray.</summary>
+    private TaskDialogButton ShowDialog(TaskDialogPage page) =>
+        _form.Visible ? TaskDialog.ShowDialog(_form, page) : TaskDialog.ShowDialog(page, TaskDialogStartupLocation.CenterScreen);
+
     private void OnFormClosing(object? sender, FormClosingEventArgs e)
     {
         if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; _form.Hide(); Memory.TrimSoon(); }
@@ -255,6 +356,10 @@ internal sealed partial class TrayApp : ApplicationContext
         while (_updates.IsChecking || _updates.Latest is null) await Task.Delay(250);
         await Task.Delay(600);
         Capture(_updatesForm, Path.Combine(dir, "updates.png"));
+        _updatesForm.ShowApps();
+        while (!_updatesForm.AppsReady) await Task.Delay(250);
+        await Task.Delay(400);
+        Capture(_updatesForm, Path.Combine(dir, "apps.png"));
         _updatesForm.TopMost = false;
         _updatesForm.Hide();
 

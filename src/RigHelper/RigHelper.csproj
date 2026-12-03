@@ -19,6 +19,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets\RigHelper.ico" LogicalName="RigHelper.ico" />
+    <EmbeddedResource Include="Assets\winutil-run.ps1" LogicalName="winutil-run.ps1" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\RigHelper.Core\RigHelper.Core.csproj" />

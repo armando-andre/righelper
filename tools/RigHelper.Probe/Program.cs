@@ -1,7 +1,7 @@
 using RigHelper.Core;
 using RigHelper.Updates;
 
-// Usage: RigHelper.Probe updates
+// Usage: RigHelper.Probe updates | winutil | sensors
 var command = args.FirstOrDefault() ?? "help";
 switch (command)
 {
@@ -11,7 +11,7 @@ switch (command)
         http.DefaultRequestHeaders.UserAgent.ParseAdd("RigHelper/0.1");
         var settings = new UpdateSettings { AdataFirmwareCheck = args.Contains("--adata") };
         var checker = new UpdateChecker(
-            [new NvidiaProvider(http, settings), new WindowsUpdateProvider(), new WingetProvider(), new ManualLinksProvider(), new AdataFirmwareProvider(http, settings)],
+            [new NvidiaProvider(http, settings), new WindowsUpdateProvider(), new ManualLinksProvider(), new AdataFirmwareProvider(http, settings)],
             WindowsInventory.Read);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var report = await checker.CheckAsync();
@@ -19,6 +19,23 @@ switch (command)
         foreach (var e in report.Errors) Console.WriteLine($"ERROR {e}");
         foreach (var i in report.Items)
             Console.WriteLine($"{i.State,-16} {i.Kind,-11} {i.Name,-48} {i.Installed,-28} -> {i.Latest ?? "-",-12} [{i.Source}] {i.Url}");
+        break;
+    }
+    case "winutil":
+    {
+        // Latest WinUtil: the Optimize plan for this PC and the installed catalog apps (read-only).
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        var winutil = await RigHelper.Updates.WinUtil.WinUtilScript.GetAsync(http, TimeSpan.Zero);
+        var c = winutil.Catalog;
+        Console.WriteLine($"WinUtil {c.Version}: {c.Apps.Count} apps, {c.Tweaks.Count} tweaks/toggles, {c.Appx.Count} AppX");
+        var plan = RigHelper.Updates.WinUtil.OptimizeProfile.Build(c);
+        Console.WriteLine($"Tweaks ({plan.Tweaks.Count}): {string.Join(", ", plan.Tweaks.Select(t => t.Name))}");
+        Console.WriteLine($"On ({plan.TogglesOn.Count}): {string.Join(", ", plan.TogglesOn.Select(t => t.Name))}");
+        Console.WriteLine($"Off ({plan.TogglesOff.Count}): {string.Join(", ", plan.TogglesOff.Select(t => t.Name))}");
+        Console.WriteLine($"AppX ({plan.AppxRemove.Count}): {string.Join(", ", plan.AppxRemove.Select(t => t.Name))}");
+        Console.WriteLine($"Missing: {string.Join(", ", plan.Missing)}");
+        foreach (var a in await RigHelper.Updates.WinUtil.InstalledApps.FindAsync(c))
+            Console.WriteLine($"  {a.App.Key,-34} {a.App.Name,-28} {a.App.WingetId,-32} {a.Version,-16} -> {a.Available ?? "latest"}");
         break;
     }
     case "sensors":

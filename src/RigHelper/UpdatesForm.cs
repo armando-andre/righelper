@@ -5,13 +5,16 @@ using RigHelper.Updates;
 
 namespace RigHelper;
 
-/// <summary>"Drivers &amp; Updates" window: one row per driver/firmware/app, grouped, with a colored status column.</summary>
+/// <summary>
+/// "Drivers &amp; Apps" window. Drivers: one row per driver/firmware, grouped, with a colored status column.
+/// Apps: WinUtil's installed apps and Install/Upgrade (<see cref="AppsView"/>).
+/// </summary>
 internal sealed class UpdatesForm : Form
 {
     private const int ListWidth = 600;
 
     private readonly UpdateService _service;
-    private readonly SectionHeader _header = new(Glyphs.Download, "Drivers & Updates") { Width = ListWidth - 44 };
+    private readonly SectionHeader _header = new(Glyphs.Download, "Drivers") { Width = ListWidth - 44 };
     private readonly PillButton _refresh = new(Glyphs.Refresh, "", ButtonStyle.Ghost) { Width = 36, Dock = DockStyle.None };
     private readonly FlowLayoutPanel _list = new()
     {
@@ -19,11 +22,13 @@ internal sealed class UpdatesForm : Form
         Width = ListWidth + SystemInformation.VerticalScrollBarWidth + 4, Height = 520, Margin = new Padding(0), BackColor = Theme.Background,
     };
     private readonly ToolTip _tips = new() { InitialDelay = 300 };
+    private readonly Segmented _tabs = new((Glyphs.Chip, "Drivers"), (Glyphs.Apps, "Apps"));
+    private readonly AppsView _apps;
 
     public UpdatesForm(UpdateService service)
     {
         _service = service;
-        Text = "RigHelper — Drivers & Updates";
+        Text = "RigHelper — Drivers & Apps";
         Icon = IconFactory.AppIcon;
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
@@ -44,13 +49,31 @@ internal sealed class UpdatesForm : Form
         top.Controls.Add(_header);
         top.Controls.Add(_refresh);
 
+        var drivers = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = new Padding(0), BackColor = Theme.Background };
+        drivers.Controls.Add(top);
+        drivers.Controls.Add(_list);
+        drivers.Controls.Add(new Legend { Width = ListWidth });
+
+        _apps = new AppsView(service.Http, ListWidth, _list.Height) { Visible = false };
+        // Same height as the drivers page, so switching tabs doesn't resize the window.
+        _apps.FitHeight(drivers.GetPreferredSize(Size.Empty).Height);
+
+        _tabs.Width = ListWidth;
+        _tabs.Margin = new Padding(0, 0, 0, 8);
+        _tabs.SelectedIndexChanged += (_, _) =>
+        {
+            drivers.Visible = _tabs.SelectedIndex == 0;
+            _apps.Visible = _tabs.SelectedIndex == 1;
+            if (_apps.Visible) _apps.Activate();
+        };
+
         var stack = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Padding = new Padding(14, 8, 8, 12), BackColor = Theme.Background,
         };
-        stack.Controls.Add(top);
-        stack.Controls.Add(_list);
-        stack.Controls.Add(new Legend { Width = ListWidth });
+        stack.Controls.Add(_tabs);
+        stack.Controls.Add(drivers);
+        stack.Controls.Add(_apps);
         Controls.Add(stack);
 
         Theme.DarkScrollbars(_list);
@@ -63,6 +86,11 @@ internal sealed class UpdatesForm : Form
         base.OnHandleCreated(e);
         Theme.StyleWindow(Handle);
     }
+
+    /// <summary>Opens on the Apps tab instead of Drivers.</summary>
+    public void ShowApps() => _tabs.SelectedIndex = 1;
+
+    public bool AppsReady => _apps.Ready;
 
     protected override void OnShown(EventArgs e)
     {

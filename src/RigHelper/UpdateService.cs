@@ -3,7 +3,7 @@ using RigHelper.Updates;
 
 namespace RigHelper;
 
-/// <summary>Runs update checks (daily and on demand) on the UI thread's schedule and remembers what was announced.</summary>
+/// <summary>Runs driver update checks (daily and on demand) on the UI thread's schedule and remembers what was announced.</summary>
 internal sealed class UpdateService : IDisposable
 {
     private static readonly TimeSpan CheckEvery = TimeSpan.FromHours(24);
@@ -19,6 +19,9 @@ internal sealed class UpdateService : IDisposable
     public UpdateReport? Latest { get; private set; }
     public bool IsChecking { get; private set; }
 
+    /// <summary>Shared client for RigHelper's outbound HTTPS (version checks, WinUtil download).</summary>
+    public HttpClient Http => _http;
+
     /// <summary>Raised (on the UI thread) when a check starts or finishes.</summary>
     public event Action? Changed;
 
@@ -31,7 +34,7 @@ internal sealed class UpdateService : IDisposable
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"RigHelper/{Application.ProductVersion}");
         _checker = new UpdateChecker(
-            [new NvidiaProvider(_http, settings.Updates), new WindowsUpdateProvider(), new WingetProvider(), new ManualLinksProvider(), new AdataFirmwareProvider(_http, settings.Updates)],
+            [new NvidiaProvider(_http, settings.Updates), new WindowsUpdateProvider(), new ManualLinksProvider(), new AdataFirmwareProvider(_http, settings.Updates)],
             WindowsInventory.Read);
 
         // First tick 2 minutes after start (keeps startup light), then every 30 minutes see if a day has passed.
