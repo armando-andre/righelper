@@ -33,6 +33,32 @@ if ($LogDir) {
 
 function Write-Step([string]$text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
 
+# The taskbar window, not just an explorer.exe process: after being stopped, Explorer can come back for a moment and
+# quit again, so it only counts once the taskbar has stayed up for a few seconds.
+Add-Type -Namespace RigHelper -Name Shell -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);'
+function Test-Taskbar { [RigHelper.Shell]::FindWindow("Shell_TrayWnd", $null) -ne [IntPtr]::Zero }
+function Test-Explorer([int]$seconds) {
+    $stable = 0
+    for ($i = 0; $i -lt $seconds * 2; $i++) {
+        if (Test-Taskbar) { $stable++; if ($stable -ge 8) { return $true } } else { $stable = 0 }
+        Start-Sleep -Milliseconds 500
+    }
+    $false
+}
+
+# Windows doesn't always start Explorer again after it's stopped (WinUtil's OneDrive removal stops it too), which
+# leaves no taskbar, Start menu or wallpaper. Started from this admin console Explorer would run as admin, so a
+# one-off scheduled task starts it as the signed-in user without admin rights.
+function Start-ExplorerAsUser {
+    $name = "RigHelper-StartExplorer"
+    $action = New-ScheduledTaskAction -Execute (Join-Path $env:WINDIR "explorer.exe")
+    $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Force | Out-Null
+    Start-ScheduledTask -TaskName $name
+    Start-Sleep -Seconds 2
+    Unregister-ScheduledTask -TaskName $name -Confirm:$false
+}
+
 $problems = 0
 $text = [IO.File]::ReadAllText($Script)
 $version = if ($text -match '(?m)^\$sync\.version = "([^"]+)"') { $Matches[1] } else { "unknown" }
@@ -131,9 +157,13 @@ if (($togglesOn.Count -or $toggles.Count) -and $isAdmin -and (Get-Command Invoke
         Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
     }
 }
-# Windows restarts Explorer by itself; make sure it's back (OneDrive removal also stops it).
-for ($i = 0; $i -lt 30 -and -not (Get-Process explorer -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
-if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Write-Host "Explorer didn't come back: press Ctrl+Shift+Esc, Run new task, explorer.exe" -ForegroundColor Yellow }
+# Make sure the taskbar is back before saying "Done".
+if (-not $Check -and -not (Test-Explorer 10)) {
+    Write-Host "Explorer didn't restart by itself; starting it..."
+    try { Start-ExplorerAsUser } catch { Write-Host "Could not start it: $($_.Exception.Message)" -ForegroundColor Red }
+    if (Test-Explorer 20) { Write-Host "Explorer is back." -ForegroundColor Green }
+    else { Write-Host "Explorer is not running: press Ctrl+Shift+Esc > Run new task > explorer.exe" -ForegroundColor Red; $problems++ }
+}
 
 # ---------------------------------------------------------------- summary
 if ($problems -eq 0) { Write-Step "Done" } else { Write-Step "Done with $problems problem(s): see above" }
