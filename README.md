@@ -5,37 +5,32 @@
 <h1 align="center">RigHelper</h1>
 
 <p align="center">
-  A tiny, G-Helper-style tray app for a Windows desktop: RGB lighting, fan control, the cooler's screen and driver updates in one place.
-</p>
-
-<p align="center">
-  <a href="https://github.com/armando-andre/righelper/releases/latest"><img src="https://img.shields.io/github/v/release/armando-andre/righelper" alt="Latest release"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/armando-andre/righelper" alt="License: AGPL-3.0"></a>
-  <img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10">
-  <img src="https://img.shields.io/badge/Windows-11-0078D4" alt="Windows 11">
+  The little tray app I wrote to run my own Windows desktop.
 </p>
 
 <p align="center">
   <img src="docs/main.png" width="330" alt="Main window">
-  <img src="docs/updates.png" width="430" alt="Drivers and updates">
+  <img src="docs/updates.png" width="430" alt="Drivers and apps">
 </p>
 
-RigHelper replaces a pile of vendor apps (HYTE Nexus, iBUYPOWER and ADATA tools) with one small window. It sits in the tray using about **0.2 % of one CPU core and ~40 MB of memory**. It runs no background service, opens no network ports and sends no telemetry.
+This is a personal project, not a product. My PC came with a pile of vendor apps (HYTE Nexus, iBUYPOWER and ADATA tools) for lighting, fans and the cooler's screen, so I replaced them with one small window in the G-Helper style that does exactly what I need. It idles at about 0.2 % of one CPU core and ~40 MB of memory, runs no background service, opens no network ports and sends no telemetry.
 
-## Features
+I'm sharing the code so anyone can read it, learn from it, or take pieces of it. It's written for one machine and one person's preferences, so expect to change things if you run it on yours. There's no support, roadmap or release schedule.
+
+## What it does
 
 - **Cooling.** Auto mode picks Silent, Balanced or Turbo from the CPU and GPU load and temperature. You can also pick a mode yourself, draw a custom fan curve, or hand the fans back to the BIOS.
 - **Cooler screen.** Shows the CPU or GPU temperature, load and clock on the AW5D's display, or whichever of the two is hotter.
 - **Lighting.** Static, Breathing, Rainbow, Off, or the device's own effect. The color and brightness apply to the keyboard, mouse and motherboard together.
 - **Drivers.** Lists the installed drivers and firmware and shows a notification when something newer exists. It checks NVIDIA and Windows Update automatically. For other makers it links to their support page, where you can mark a version as checked. It never installs drivers.
 - **Apps.** WinUtil's "Show Installed Apps" and "Install/Upgrade Applications": lists the apps from [WinUtil](https://github.com/ChrisTitusTech/winutil)'s catalog that are installed, marks the ones with an upgrade, and has WinUtil install or upgrade the ticked ones.
-- **Optimize.** Runs the latest WinUtil with a fixed profile for a gaming and programming desktop (debloat, telemetry off, Windows Update set to WinUtil's "Recommended"). It shows everything it will change and asks first. See [Optimize](#optimize).
+- **Optimize.** Runs the latest WinUtil with the fixed profile I use on this PC (debloat, telemetry off, Windows Update set to WinUtil's "Recommended"). It shows everything it will change and asks first. See [Optimize](#optimize).
 
 <p align="center"><img src="docs/fans.png" width="380" alt="Custom fan curve"></p>
 
-## Hardware
+## My hardware
 
-RigHelper was built for one specific PC. It talks to these devices directly:
+RigHelper talks to these devices directly:
 
 | Device | USB ID | What RigHelper does |
 |---|---|---|
@@ -46,30 +41,20 @@ RigHelper was built for one specific PC. It talks to these devices directly:
 | Motherboard fan headers (ITE Super I/O, tested on IT8689E) | – | Fan curves, through LibreHardwareMonitor and PawnIO |
 | NVIDIA GPU | – | Temperature, load and clock, through NVML |
 
-Devices that aren't plugged in are skipped. Other Gigabyte boards with RGB Fusion 2 and an ITE fan chip will probably work. If your hardware is different, the device code lives in `src/RigHelper.Devices`, and each protocol is a single small class.
+Devices that aren't plugged in are skipped. A similar PC (a Gigabyte board with RGB Fusion 2 and an ITE fan chip) would probably work. For anything else, the device code lives in `src/RigHelper.Devices`, and each protocol is a single small class.
 
-## Install
+## Running it yourself
 
-1. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64).
-2. For CPU temperatures and fan control, install [PawnIO](https://github.com/namazso/PawnIO.Setup/releases). It's the signed driver that LibreHardwareMonitor uses. Without it you still get lighting, the GPU readings and updates.
-3. Download `RigHelper-<version>-win-x64.zip` from [Releases](https://github.com/armando-andre/righelper/releases/latest) and extract it.
-4. Open **Terminal (Admin)** in that folder and run:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\install.ps1
-   ```
+If your setup is close enough to mine, you're welcome to try it:
 
-The installer:
-- copies RigHelper to `C:\Program Files\RigHelper`;
-- adds a sign-in task that starts it with admin rights, so fan control works with no UAC prompt at every boot;
-- adds a Start menu shortcut.
+1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and, for CPU temperatures and fan control, [PawnIO](https://github.com/namazso/PawnIO.Setup/releases) (the signed driver LibreHardwareMonitor uses).
+2. Build and install it with the commands under [Building](#building). `tools\install.ps1` copies it to `C:\Program Files\RigHelper`, adds a sign-in task that starts it with admin rights (so fan control works without a UAC prompt) and a Start menu shortcut. `tools\uninstall.ps1` removes it and keeps the settings in `%APPDATA%\RigHelper`.
 
-To remove it, run `.\uninstall.ps1` the same way. Your settings in `%APPDATA%\RigHelper` are kept.
-
-The exe isn't code-signed, so Windows SmartScreen may warn the first time you run it. Each release lists the file's SHA-256 so you can check it.
+There's also an older build (0.3.0, before Apps and Optimize) on the [releases page](https://github.com/armando-andre/righelper/releases). The exe isn't code-signed.
 
 ## Safety
 
-Fan control is the risky part, so RigHelper is cautious:
+Fan control is the risky part, so it's cautious:
 - Fans never go below 30 %.
 - Headers it detects as a pump are never slowed down.
 - If the CPU reaches 90 °C or the GPU reaches 85 °C, every fan goes to 100 %.
@@ -81,15 +66,17 @@ RigHelper never flashes firmware and never installs drivers. Apps and Optimize c
 
 ## Optimize
 
-The Optimize button downloads the latest [WinUtil](https://github.com/ChrisTitusTech/winutil) release (the script `irm https://christitus.com/win | iex` runs), checks every setting below against that version, shows the list and asks. If you confirm, an admin console opens and:
+Optimize is my own Windows setup routine. The button downloads the latest [WinUtil](https://github.com/ChrisTitusTech/winutil) release (the script `irm https://christitus.com/win | iex` runs), checks every setting below against that version, shows the list and asks. If you confirm, an admin console opens and:
 
 1. WinUtil's own headless mode (`-Config`) creates a restore point, applies the tweaks and removes the AppX packages;
 2. WinUtil's "Recommended" Windows Update profile is applied (feature updates deferred 365 days, quality updates 4 days, no drivers through Windows Update);
 3. WinUtil's own toggle functions switch the toggles on and off (its headless mode can only switch them on), then Explorer restarts once.
 
-A tweak with nothing to act on yet is skipped and listed in the confirmation (for example, blocking Store search results needs the Store's search database, which only exists once the Store has been used).
+If Windows doesn't bring the taskbar back after Explorer restarts, the runner starts Explorer itself. A tweak with nothing to act on yet is skipped and listed in the confirmation (for example, blocking Store search results needs the Store's search database, which only exists once the Store has been used).
 
 **Preview** opens the same console, prints the plan and the current values, and changes nothing. The log goes to `%LOCALAPPDATA%\RigHelper\logs`.
+
+The profile is tuned for how I use this PC (programming and gaming):
 
 | | |
 |---|---|
@@ -112,7 +99,7 @@ RigHelper only goes online for these:
 
 The ADATA SSD firmware check is **off by default**, because ADATA's API needs the drive's serial number. To turn it on, set `"adataFirmwareCheck": true` under `"updates"` in `%APPDATA%\RigHelper\settings.json`.
 
-## Build from source
+## Building
 
 ```powershell
 dotnet build RigHelper.slnx
@@ -139,4 +126,6 @@ The device protocols were learned from [HYTE Nexus](https://github.com/hello-nex
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE). This is an independent project, not affiliated with iBUYPOWER, HYTE, Gigabyte, NVIDIA, ADATA or AMD. All trademarks belong to their owners. It's provided as is, with no warranty: use the fan control at your own risk.
+[AGPL-3.0-or-later](LICENSE): use it, copy it, change it, share it. The one condition is that if you share a modified version, its source stays open under the same license. (Some device code is based on AGPL and GPL projects, see [NOTICE.md](NOTICE.md), so this license comes with it.)
+
+Not affiliated with iBUYPOWER, HYTE, Gigabyte, NVIDIA, ADATA, AMD or Chris Titus Tech. All trademarks belong to their owners. Provided as is, with no warranty: fan control and Windows tweaks are at your own risk.
